@@ -5,6 +5,8 @@
   "version": "1.27.0",
   "identifier": "com.xw9114.agentisland",
   "build": {
+    "beforeDevCommand": "cargo run --quiet --locked -p agentisland-rebrand",
+    "beforeBuildCommand": "cargo run --quiet --locked -p agentisland-rebrand",
     "frontendDist": "ui-dist"
   },
   "app": {

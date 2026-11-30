@@ -84,3 +84,17 @@ fn bundle_ships_our_hook() {
     let bundle = std::fs::read_to_string(manifest.join("tauri.bundle.conf.json")).unwrap();
     assert!(bundle.contains("agentisland-hook.exe") && !bundle.contains("codenotch-hook"));
 }
+
+/// The Tauri CLI checks that frontendDist exists before compiling anything, so a fresh checkout
+/// (CI) needs ui-dist generated first; build.rs alone runs too late.
+#[test]
+fn cli_builds_generate_ui_dist_first() {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let conf: String = std::fs::read_to_string(manifest.join("tauri.conf.json")).unwrap();
+    for key in ["beforeBuildCommand", "beforeDevCommand"] {
+        let line = conf.lines().find(|l| l.contains(key)).unwrap_or_else(|| panic!("{key} missing"));
+        assert!(line.contains("-p agentisland-rebrand"), "{key} must run the ui-dist generator: {line}");
+    }
+    let ws = std::fs::read_to_string(manifest.join("..").join("Cargo.toml")).unwrap();
+    assert!(ws.contains("\"agentisland-rebrand\""), "the generator must be a workspace member");
+}

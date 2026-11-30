@@ -1,0 +1,16 @@
+[package]
+name = "agentisland-rebrand"
+version = "0.1.0"
+edition = "2021"
+description = "Generates codenotch/ui-dist before the Tauri CLI looks for it (beforeBuildCommand / beforeDevCommand)"
+license = "MIT"
+publish = false
+
+# Dependency-free, so `cargo run -p agentisland-rebrand` takes seconds on a cold CI runner.
+[dependencies]
+
+[[bin]]
+name = "agentisland-rebrand"
+path = "src/main.rs"
+# The shared module's tests resolve paths against the codenotch crate; they run there (src/dc/mod.rs).
+test = false

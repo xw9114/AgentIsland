@@ -1,5 +1,5 @@
 [workspace]
-members = ["codenotch", "codenotch-hook", "agentisland-brand"] # [agentisland] brand crate
+members = ["codenotch", "codenotch-hook", "agentisland-brand", "agentisland-rebrand"] # [agentisland] brand + ui-dist generator
 resolver = "2"
 
 [profile.release]
