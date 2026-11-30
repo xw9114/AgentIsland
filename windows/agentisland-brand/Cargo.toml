@@ -1,0 +1,10 @@
+[package]
+name = "agentisland-brand"
+version = "0.1.0"
+edition = "2021"
+description = "AgentIsland brand constants: the single source of every name, path and port that keeps AgentIsland apart from upstream Codenotch"
+license = "MIT"
+repository = "https://github.com/xw9114/AgentIsland"
+
+# Deliberately dependency-free: the hook client links it and must stay tiny.
+[dependencies]

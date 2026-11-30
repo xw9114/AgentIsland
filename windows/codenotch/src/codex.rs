@@ -206,7 +206,7 @@ fn fetch_usage(cred: &Credential) -> Result<serde_json::Value, LiveErr> {
         .set("ChatGPT-Account-Id", &cred.account_id)
         .set("Accept", "application/json")
         .set("Cache-Control", "no-cache, no-store")
-        .set("User-Agent", concat!("codenotch/", env!("CARGO_PKG_VERSION"), " (Windows)"))
+        .set("User-Agent", concat!("agentisland/", env!("CARGO_PKG_VERSION"), " (Windows)") /* [agentisland] */)
         .timeout(Duration::from_secs(15))
         .call();
     match resp {
@@ -661,7 +661,7 @@ fn read_app_server() -> Option<UsageSnapshot> {
                 if tx.send(line).is_err() { break; }
             }
         });
-        writeln!(input, "{}", serde_json::json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"codenotch","version":env!("CARGO_PKG_VERSION")}}})).ok()?;
+        writeln!(input, "{}", serde_json::json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"agentisland","version":env!("CARGO_PKG_VERSION")}}})).ok()?;
         input.flush().ok()?;
         let deadline = std::time::Instant::now() + Duration::from_secs(20);
         loop {
@@ -808,6 +808,8 @@ fn cap(s: &str) -> String {
 }
 
 fn broadcast(app: &AppHandle, snap: UsageSnapshot) {
+    // [agentisland] no ChatGPT sign-in (API key / relay): no subscription usage cell
+    let snap = crate::dc::providers::codex_usage_gate(snap, auth_path().map(|p| p.is_file()).unwrap_or(false));
     let st = app.state::<AppState>();
     *st.codex.lock().unwrap() = snap.clone();
     persist(&snap);

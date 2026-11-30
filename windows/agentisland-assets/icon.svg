@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- AgentIsland 临时图标：深色底 + 灵动岛胶囊 + 流光边框 + 未读角标 -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1C2333"/>
+      <stop offset="1" stop-color="#0B0F17"/>
+    </linearGradient>
+    <linearGradient id="glow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0A84FF"/>
+      <stop offset="0.55" stop-color="#8E5CFF"/>
+      <stop offset="1" stop-color="#FF9F0A"/>
+    </linearGradient>
+    <filter id="soft" x="-30%" y="-60%" width="160%" height="220%">
+      <feGaussianBlur stdDeviation="28"/>
+    </filter>
+  </defs>
+
+  <!-- 底板 -->
+  <rect x="32" y="32" width="960" height="960" rx="216" fill="url(#bg)"/>
+
+  <!-- 胶囊外发光 -->
+  <rect x="152" y="392" width="720" height="240" rx="120" fill="none"
+        stroke="url(#glow)" stroke-width="56" opacity="0.55" filter="url(#soft)"/>
+  <!-- 胶囊本体 -->
+  <rect x="152" y="392" width="720" height="240" rx="120" fill="#000"/>
+  <!-- 流光边框 -->
+  <rect x="152" y="392" width="720" height="240" rx="120" fill="none"
+        stroke="url(#glow)" stroke-width="30"/>
+
+  <!-- 胶囊内的状态点（工作中：蓝）与进度弧 -->
+  <circle cx="296" cy="512" r="56" fill="#0A84FF"/>
+  <rect x="400" y="490" width="336" height="44" rx="22" fill="#2A3142"/>
+  <rect x="400" y="490" width="208" height="44" rx="22" fill="#E8ECF4"/>
+
+  <!-- 未读角标 -->
+  <circle cx="840" cy="388" r="92" fill="#FF453A" stroke="#0B0F17" stroke-width="28"/>
+</svg>

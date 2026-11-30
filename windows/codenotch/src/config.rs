@@ -187,6 +187,16 @@ pub struct Config {
     pub border_opacity: f64,
     #[serde(default = "yes")]
     pub require_event_token: bool,
+    // [agentisland] island-mvp settings; every field defaults so an older config.json still loads
+    /// Register the PermissionRequest hook and answer approvals from the island.
+    #[serde(default = "yes")]
+    pub approval_in_island: bool,
+    /// How long an approval waits on the island before Claude Code falls back to its own prompt.
+    #[serde(default = "crate::dc::settings::default_approval_timeout_secs")]
+    pub approval_timeout_secs: u32,
+    /// Pill colours per island state (idle / running / error / attention).
+    #[serde(default)]
+    pub island_colors: crate::dc::settings::IslandColors,
 }
 
 fn default_taskbar_mode() -> String { "off".into() }
@@ -195,7 +205,7 @@ fn default_notch_y() -> f64 {
     0.5
 }
 fn default_notch_edge() -> String {
-    "right".into()
+    "top".into() // [agentisland] top-centre, like a dynamic island; upstream defaults to the right edge
 }
 
 /// The four edges, in the order Settings lists them.
@@ -392,7 +402,7 @@ pub fn clamp_border_opacity(value: f64) -> f64 {
 }
 
 fn default_port() -> u16 {
-    48666
+    agentisland_brand::DEFAULT_PORT // [agentisland] distinct from upstream so both apps can run
 }
 fn default_lang() -> String {
     "auto".into()
@@ -447,6 +457,10 @@ impl Default for Config {
             border_color: default_border_color(),
             border_opacity: default_border_opacity(),
             require_event_token: true,
+            // [agentisland]
+            approval_in_island: true,
+            approval_timeout_secs: crate::dc::settings::default_approval_timeout_secs(),
+            island_colors: Default::default(),
         }
     }
 }
@@ -454,7 +468,7 @@ impl Default for Config {
 pub fn config_path() -> PathBuf {
     dirs::config_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("codenotch")
+        .join(agentisland_brand::DATA_DIR) // [agentisland]
         .join("config.json")
 }
 
@@ -516,6 +530,9 @@ pub fn load() -> Config {
     migrate_qoder_notch(&mut cfg, &raw);
     // And for Mistral, only when a credential is already present.
     migrate_mistral_notch(&mut cfg, &raw);
+
+    // [agentisland] a hand-edited timeout or colour must not break the approval hook or the pill
+    crate::dc::settings::sanitize(&mut cfg);
 
     // Both hidden would leave the app unreachable: no pill, no tray icon, no way to open settings.
     if !cfg.notch_visible && !cfg.tray_visible {

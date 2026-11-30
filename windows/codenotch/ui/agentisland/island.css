@@ -1,0 +1,73 @@
+/* AgentIsland additions to the notch page. Colours come from --ai-* (set by island.js from config);
+   the defaults here only cover the moment before they arrive. */
+:root{--ai-idle:#8E8E93;--ai-running:#0A84FF;--ai-error:#FF453A;--ai-attention:#FF9F0A}
+
+/* ---- state colour on the pill's outline (vector contour, the default) ---- */
+body[data-island="running"] #pillContour path#pillContourStroke{stroke:var(--ai-running);stroke-opacity:.85}
+body[data-island="error"] #pillContour path#pillContourStroke{stroke:var(--ai-error);stroke-opacity:.95}
+body[data-island="attention"] #pillContour path#pillContourStroke{stroke:var(--ai-attention);stroke-opacity:.6}
+/* …and on the CSS border when the contour is off (anti-aliasing "off"/"subpixel") */
+body:not(.contour-ready)[data-island="running"] #pill{border-color:var(--ai-running)}
+body:not(.contour-ready)[data-island="error"] #pill{border-color:var(--ai-error)}
+body:not(.contour-ready)[data-island="attention"] #pill{border-color:var(--ai-attention)}
+/* the folded resting pill carries the state too */
+body.folded[data-island="running"] #rest{border-color:var(--ai-running)}
+body.folded[data-island="error"] #rest{border-color:var(--ai-error)}
+body.folded[data-island="attention"] #rest{border-color:var(--ai-attention)}
+
+/* ---- snake border: a bright segment running round the contour while an approval waits ----
+   Only animated under body.ai-approval, so an idle notch costs nothing. */
+#aiSnake{fill:none;stroke:var(--ai-attention);stroke-width:calc(var(--edge-w) * 2.2);stroke-linecap:round;
+  stroke-dasharray:22 78;stroke-dashoffset:0;opacity:0;pointer-events:none;
+  filter:drop-shadow(0 0 2px var(--ai-attention))}
+body.ai-approval #aiSnake{opacity:1;animation:ai-snake 1.6s linear infinite}
+@keyframes ai-snake{to{stroke-dashoffset:-100}}
+/* without the vector contour: a pulsing glow on the pill instead */
+body.ai-approval:not(.contour-ready) #pill{animation:ai-pulse 1.2s ease-in-out infinite}
+body.folded.ai-approval #rest{animation:ai-pulse 1.2s ease-in-out infinite}
+@keyframes ai-pulse{50%{box-shadow:0 0 10px 2px var(--ai-attention)}}
+@media (prefers-reduced-motion:reduce){
+  body.ai-approval #aiSnake{animation:none;stroke-dasharray:none}
+  body.ai-approval:not(.contour-ready) #pill,body.folded.ai-approval #rest{animation:none;box-shadow:0 0 0 2px var(--ai-attention)}
+}
+
+/* ---- unread badge (and "!" for an error) ---- */
+#aiBadge{position:absolute;z-index:20;display:none;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;
+  transform:translate(-50%,-50%);border-radius:8px;background:var(--ai-error);color:#fff;
+  font:600 10px/16px -apple-system,"Segoe UI",sans-serif;text-align:center;pointer-events:none;
+  box-shadow:0 0 0 1.5px var(--pill)}
+#aiBadge.show{display:block}
+#aiBadge.alert{font-weight:800}
+
+/* ---- approval section at the top of the card ---- */
+#card .ai-appr{margin:-4px -4px 12px;padding:10px;border-radius:12px;border:1px solid var(--ai-attention);
+  background:color-mix(in srgb,var(--ai-attention) 8%,transparent)}
+#card .ai-appr.danger{border-color:var(--ai-error);background:color-mix(in srgb,var(--ai-error) 10%,transparent)}
+.ai-appr-head{display:flex;gap:6px;align-items:baseline;font-size:11px;margin-bottom:4px}
+.ai-appr-count{font-weight:700;color:var(--ai-attention);white-space:nowrap}
+.ai-appr.danger .ai-appr-count{color:var(--ai-error)}
+.ai-appr-title{opacity:.7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ai-appr-tool{font-size:11px;opacity:.8;margin-bottom:4px}
+.ai-appr-tool b{color:var(--ai-error)}
+.ai-appr-sum,.ai-appr-detail pre{margin:0;font:11px/1.4 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all;
+  max-height:84px;overflow:auto;padding:6px;border-radius:6px;background:var(--card-line)}
+.ai-appr-sub{font-size:11px;opacity:.65;margin-top:4px}
+.ai-appr-detail{margin-top:6px;font-size:11px}
+.ai-appr-detail summary{cursor:pointer;opacity:.7}
+.ai-appr-detail pre{max-height:160px;margin-top:4px}
+.ai-appr-btns{display:flex;gap:6px;margin-top:8px}
+.ai-btn{flex:1;min-width:0;padding:6px 4px;border:0;border-radius:8px;font:600 11px -apple-system,"Segoe UI",sans-serif;cursor:pointer;
+  color:#fff;background:#3a3a3c}
+.ai-btn.allow{background:#30D158;color:#00210c}
+.ai-btn.remember{background:#248a3d}
+.ai-btn.deny{background:var(--ai-error)}
+.ai-btn.more{flex:0 0 26px}
+.ai-btn:disabled{opacity:.45;cursor:default}
+.ai-appr-reasons{display:none;flex-wrap:wrap;gap:4px;margin-top:6px}
+.ai-appr.reasons-open .ai-appr-reasons{display:flex}
+.ai-chip{padding:3px 8px;border-radius:10px;border:1px solid var(--card-line);background:transparent;color:inherit;
+  font:11px -apple-system,"Segoe UI",sans-serif;cursor:pointer}
+.ai-chip:disabled{opacity:.45}
+.ai-appr-left{margin-top:6px;font-size:10px;opacity:.55}
+.ai-appr-msg{font-size:11px;color:var(--ai-error)}
+.ai-appr-msg:empty{display:none}

@@ -48,6 +48,7 @@ mod topmost;
 mod updater;
 #[cfg(target_os = "linux")]
 mod linux_pointer;
+mod dc; // [agentisland] all AgentIsland code
 
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
@@ -2090,7 +2091,7 @@ fn ack_scan(app: &AppHandle) -> bool {
     }
     let maps = focus::proc_maps();
     let fg_name = maps.name.get(&fg).cloned().unwrap_or_default();
-    let fg_is_claude_desktop = fg_name.contains("claude") && !fg_name.contains("codenotch");
+    let fg_is_claude_desktop = fg_name.contains("claude") && !fg_name.contains("codenotch") && !fg_name.contains(agentisland_brand::PROCESS_STEM); // [agentisland]
     let st = app.state::<AppState>();
     let mut store = st.store.lock().unwrap();
     store.ack_done(|s| {
@@ -2387,7 +2388,17 @@ fn main() {
             settings_window::get_system_look,
             settings_window::quit_app,
             settings_window::settings_ready,
-            settings_window::open_author_page
+            settings_window::open_author_page,
+            // [agentisland]
+            dc::commands::dc_approval_decide,
+            dc::commands::dc_approval_list,
+            dc::commands::dc_island_seen,
+            dc::commands::dc_approval_reason_window,
+            dc::commands::dc_approval_reason_target,
+            dc::commands::dc_get_island_settings,
+            dc::commands::dc_set_island_settings,
+            dc::commands::dc_hooks_status,
+            dc::commands::dc_open_upstream
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -2465,7 +2476,7 @@ fn main() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("Codenotch failed to start");
+        .expect("AgentIsland failed to start");
 }
 
 #[cfg(test)]

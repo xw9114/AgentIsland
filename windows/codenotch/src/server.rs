@@ -7,7 +7,7 @@ use std::io::Read;
 use tauri::{AppHandle, Manager};
 
 pub fn auth_token_path() -> Option<std::path::PathBuf> {
-    dirs::config_dir().map(|d| d.join("codenotch").join("auth_token"))
+    dirs::config_dir().map(|d| d.join(agentisland_brand::DATA_DIR).join("auth_token")) // [agentisland]
 }
 
 pub fn get_or_create_auth_token() -> String {
@@ -53,9 +53,13 @@ pub fn start(app: AppHandle, port: u16) {
                 return;
             }
         };
+        // [agentisland] the approval endpoint's host: session store, config, broadcast
+        let approval_host = std::sync::Arc::new(crate::dc::approval::http::TauriHost(app.clone()));
         for mut req in server.incoming_requests() {
             let url = req.url().to_string();
-            if url.starts_with("/event") {
+            // [agentisland] /permission passes exactly the same method, origin and token checks
+            let is_permission = url.starts_with("/permission");
+            if url.starts_with("/event") || is_permission {
                 // codenotch-hook only ever POSTs. A GET is also what a web page can send with no
                 // Origin header at all (an image tag), so nothing but POST is taken (#165).
                 if *req.method() != tiny_http::Method::Post {
@@ -81,10 +85,18 @@ pub fn start(app: AppHandle, port: u16) {
                     let config = state.cfg.lock().unwrap();
                     config.require_event_token
                 };
-                if require_auth && !is_authorized(&req, &auth_token) {
+                // [agentisland] an approval can run a command: its token is required even when the
+                // event token has been switched off
+                if (require_auth || is_permission) && !is_authorized(&req, &auth_token) {
                     let _ = req.respond(
                         tiny_http::Response::from_string("unauthorized").with_status_code(401),
                     );
+                    continue;
+                }
+
+                if is_permission {
+                    // [agentisland] answered from its own thread; this loop never waits on a person
+                    crate::dc::approval::http::handle(req, approval_host.clone());
                     continue;
                 }
 
@@ -92,11 +104,14 @@ pub fn start(app: AppHandle, port: u16) {
                 let _ = req.as_reader().take(256 * 1024).read_to_string(&mut body);
 
                 let ev = parse(&url, &body);
+                let internal = ev.e.clone(); // [agentisland]
                 let changed = {
                     let mut store = state.store.lock().unwrap();
                     store.apply(ev)
                 };
-                if changed {
+                // [agentisland] a turn ending, a new prompt or the same call finishing settles a card
+                let cancelled = crate::dc::approval::http::on_event(crate::dc::approval::queue(), &internal, &body) > 0;
+                if changed || cancelled {
                     crate::broadcast(&app);
                 }
             }
@@ -135,7 +150,11 @@ fn parse(url: &str, body: &str) -> HookEvent {
         ppid: query_param(url, "ppid").parse().unwrap_or(0),
         cwd: s("cwd"),
         prompt: s("prompt"),
-        message: s("message"),
+        // [agentisland] StopFailure carries its type in `error`, not `message`
+        message: {
+            let m = s("message");
+            if m.is_empty() { s("error") } else { m }
+        },
         tool_name: s("tool_name"),
         tool_cmd,
         model: s("model"),
@@ -162,8 +181,8 @@ pub(crate) fn is_forbidden(req: &tiny_http::Request) -> bool {
 
 /// Local request authentication guard (#165).
 ///
-/// Authenticates callers using a shared local token stored in `%APPDATA%\codenotch\auth_token`.
-/// Accepts the token via either `X-Codenotch-Token: <token>` or `Authorization: Bearer <token>`.
+/// Authenticates callers using a shared local token stored in `%APPDATA%\AgentIsland\auth_token`.
+/// Accepts the token via either `X-AgentIsland-Token: <token>` or `Authorization: Bearer <token>`.
 pub(crate) fn is_authorized(req: &tiny_http::Request, expected_token: &str) -> bool {
     is_authorized_headers(req.headers(), expected_token)
 }
@@ -173,7 +192,7 @@ pub(crate) fn is_authorized_headers(headers: &[tiny_http::Header], expected_toke
         return true;
     }
     for h in headers {
-        if h.field.equiv("X-Codenotch-Token") {
+        if h.field.equiv(agentisland_brand::TOKEN_HEADER) { // [agentisland]
             let val = h.value.as_str().trim();
             if constant_time_eq(val.as_bytes(), expected_token.as_bytes()) {
                 return true;
@@ -292,13 +311,13 @@ mod tests {
 
     #[test]
     fn allowed_loopback_origins() {
-        assert!(is_allowed_origin("http://127.0.0.1:48666"));
+        assert!(is_allowed_origin("http://127.0.0.1:48677"));
         assert!(is_allowed_origin("http://localhost:5173"));
         assert!(is_allowed_origin("http://127.0.0.1"));
         assert!(is_allowed_origin("http://localhost"));
-        assert!(is_allowed_origin("https://127.0.0.1:48666"));
+        assert!(is_allowed_origin("https://127.0.0.1:48677"));
         assert!(is_allowed_origin("https://localhost:3000"));
-        assert!(is_allowed_origin("127.0.0.1:48666"));
+        assert!(is_allowed_origin("127.0.0.1:48677"));
         assert!(is_allowed_origin("localhost:5173"));
         assert!(is_allowed_origin("127.0.0.1"));
         assert!(is_allowed_origin("localhost"));
@@ -333,7 +352,7 @@ mod tests {
     #[test]
     fn hook_request_without_origin_is_allowed() {
         let headers = [
-            tiny_http::Header::from_bytes(&b"Host"[..], &b"127.0.0.1:48666"[..]).unwrap(),
+            tiny_http::Header::from_bytes(&b"Host"[..], &b"127.0.0.1:48677"[..]).unwrap(),
             tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]).unwrap(),
         ];
         assert!(!is_forbidden_headers(&headers));
@@ -342,7 +361,7 @@ mod tests {
     #[test]
     fn untrusted_origin_is_forbidden() {
         let headers = [
-            tiny_http::Header::from_bytes(&b"Host"[..], &b"127.0.0.1:48666"[..]).unwrap(),
+            tiny_http::Header::from_bytes(&b"Host"[..], &b"127.0.0.1:48677"[..]).unwrap(),
             tiny_http::Header::from_bytes(&b"Origin"[..], &b"https://evil.com"[..]).unwrap(),
         ];
         assert!(is_forbidden_headers(&headers));
@@ -352,7 +371,7 @@ mod tests {
     fn multiple_origins_are_forbidden() {
         let headers = [
             tiny_http::Header::from_bytes(&b"Origin"[..], &b"http://localhost:3000"[..]).unwrap(),
-            tiny_http::Header::from_bytes(&b"Origin"[..], &b"http://127.0.0.1:48666"[..]).unwrap(),
+            tiny_http::Header::from_bytes(&b"Origin"[..], &b"http://127.0.0.1:48677"[..]).unwrap(),
         ];
         assert!(is_forbidden_headers(&headers));
     }
@@ -360,14 +379,14 @@ mod tests {
     #[test]
     fn trusted_origin_is_allowed() {
         let headers = [
-            tiny_http::Header::from_bytes(&b"Host"[..], &b"127.0.0.1:48666"[..]).unwrap(),
+            tiny_http::Header::from_bytes(&b"Host"[..], &b"127.0.0.1:48677"[..]).unwrap(),
             tiny_http::Header::from_bytes(&b"Origin"[..], &b"http://localhost:3000"[..]).unwrap(),
         ];
         assert!(!is_forbidden_headers(&headers));
 
         let headers_ip = [
-            tiny_http::Header::from_bytes(&b"Host"[..], &b"127.0.0.1:48666"[..]).unwrap(),
-            tiny_http::Header::from_bytes(&b"Origin"[..], &b"http://127.0.0.1:48666"[..]).unwrap(),
+            tiny_http::Header::from_bytes(&b"Host"[..], &b"127.0.0.1:48677"[..]).unwrap(),
+            tiny_http::Header::from_bytes(&b"Origin"[..], &b"http://127.0.0.1:48677"[..]).unwrap(),
         ];
         assert!(!is_forbidden_headers(&headers_ip));
     }
@@ -376,7 +395,7 @@ mod tests {
     fn cross_site_sec_fetch_site_is_forbidden() {
         // cross-site without Origin
         let headers = [
-            tiny_http::Header::from_bytes(&b"Host"[..], &b"127.0.0.1:48666"[..]).unwrap(),
+            tiny_http::Header::from_bytes(&b"Host"[..], &b"127.0.0.1:48677"[..]).unwrap(),
             tiny_http::Header::from_bytes(&b"Sec-Fetch-Site"[..], &b"cross-site"[..]).unwrap(),
         ];
         assert!(is_forbidden_headers(&headers));
@@ -392,7 +411,7 @@ mod tests {
     #[test]
     fn same_origin_sec_fetch_site_is_allowed() {
         let headers = [
-            tiny_http::Header::from_bytes(&b"Host"[..], &b"127.0.0.1:48666"[..]).unwrap(),
+            tiny_http::Header::from_bytes(&b"Host"[..], &b"127.0.0.1:48677"[..]).unwrap(),
             tiny_http::Header::from_bytes(&b"Sec-Fetch-Site"[..], &b"same-origin"[..]).unwrap(),
         ];
         assert!(!is_forbidden_headers(&headers));
@@ -465,7 +484,7 @@ mod tests {
     #[test]
     fn auth_token_validation() {
         let expected = "secret-token-12345";
-        let h1 = [tiny_http::Header::from_bytes(&b"X-Codenotch-Token"[..], &b"secret-token-12345"[..]).unwrap()];
+        let h1 = [tiny_http::Header::from_bytes(agentisland_brand::TOKEN_HEADER.as_bytes(), &b"secret-token-12345"[..]).unwrap()];
         assert!(is_authorized_headers(&h1, expected));
 
         let h2 = [tiny_http::Header::from_bytes(&b"Authorization"[..], &b"Bearer secret-token-12345"[..]).unwrap()];
@@ -474,7 +493,7 @@ mod tests {
         let h3 = [tiny_http::Header::from_bytes(&b"Authorization"[..], &b"bearer secret-token-12345"[..]).unwrap()];
         assert!(is_authorized_headers(&h3, expected));
 
-        let wrong = [tiny_http::Header::from_bytes(&b"X-Codenotch-Token"[..], &b"wrong-token"[..]).unwrap()];
+        let wrong = [tiny_http::Header::from_bytes(agentisland_brand::TOKEN_HEADER.as_bytes(), &b"wrong-token"[..]).unwrap()];
         assert!(!is_authorized_headers(&wrong, expected));
 
         let empty: [tiny_http::Header; 0] = [];

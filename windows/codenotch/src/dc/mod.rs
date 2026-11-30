@@ -1,0 +1,16 @@
+//! AgentIsland's own code. Upstream modules reach it only through this module's public items, so
+//! an upstream merge touches a handful of one-line hooks rather than our logic.
+//!
+//! - `settings`: island-mvp configuration fields and their validation.
+//! - `approval`: answering Claude Code permission requests from the island.
+//! - `commands`: Tauri commands the island and settings scripts call.
+
+pub mod approval;
+pub mod commands;
+pub mod providers;
+pub mod settings;
+
+/// The build-time UI rebrand (build.rs) is tested here, where cargo test can reach it.
+#[cfg(test)]
+#[path = "../../build/rebrand.rs"]
+mod rebrand;

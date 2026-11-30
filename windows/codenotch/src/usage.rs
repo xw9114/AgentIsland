@@ -1428,4 +1428,25 @@ mod tests {
         assert_eq!(acc.windows.len(), 1, "the last reading is kept");
         let _ = std::fs::remove_dir_all(dir);
     }
+
+    // [agentisland] island-mvp task 23: one real read of the signed-in account, opt in with --ignored.
+    // Prints only window ids and whether the figures are sane, never the token.
+    #[test]
+    #[ignore = "Calls api.anthropic.com once with the local Claude Code sign-in; opt in explicitly"]
+    fn agentisland_live_claude_usage() {
+        let dir = dirs::home_dir().unwrap().join(".claude");
+        let cred = read_credentials(&dir).expect("no Claude Code sign-in in ~/.claude");
+        match fetch_once(&cred.token) {
+            Ok(windows) => {
+                assert!(!windows.is_empty(), "the endpoint answered without any window");
+                for w in &windows {
+                    assert!((0.0..=1.5).contains(&w.used), "{} used={}", w.id, w.used);
+                    println!("window {} ({}) used={:.0}% resets_at={:?}", w.id, w.label, w.used * 100.0, w.resets_at.is_some());
+                }
+            }
+            Err(FetchErr::RateLimited(s)) => println!("rate limited, retry after {s}s (endpoint reachable, token accepted)"),
+            Err(FetchErr::NeedsAuth) => panic!("token rejected: sign in to Claude Code again"),
+            Err(FetchErr::Other(e)) => panic!("fetch failed: {e}"),
+        }
+    }
 }

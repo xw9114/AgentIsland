@@ -2,8 +2,16 @@
 name = "codenotch-hook"
 version = "0.3.0"
 edition = "2021"
-description = "Codenotch hook client: report Claude Code hook events to the running app"
+description = "AgentIsland hook client: report Claude Code hook events to the running app"
 license = "MIT"
-repository = "https://github.com/Im-Midi/codenotch-windows"
+repository = "https://github.com/xw9114/AgentIsland"
+
+# [agentisland] the crate keeps upstream's name (smaller merges); the executable carries ours, so
+# hooks_install can tell our settings.json entries from an installed upstream Codenotch's.
+[[bin]]
+name = "agentisland-hook"
+path = "src/main.rs"
 
 [dependencies]
+# [agentisland] dependency-free itself; supplies the data folder, port and token header
+agentisland-brand = { path = "../agentisland-brand" }

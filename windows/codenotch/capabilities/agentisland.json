@@ -1,0 +1,12 @@
+{
+  "identifier": "agentisland",
+  "description": "[agentisland] The deny-reason window: it reads one approval, sends one decision and closes itself",
+  "windows": [
+    "agentisland-reason"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-close"
+  ]
+}

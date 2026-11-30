@@ -1,0 +1,71 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>AgentIsland</title>
+<!-- [agentisland] Deny reason for one island approval. The notch window cannot take keyboard
+     focus, so typing happens here; the window only ever answers the id in its URL. -->
+<style>
+  :root{color-scheme:light dark;--bg:#1c1c1e;--fg:#f2f2f7;--line:#3a3a3c;--deny:#FF453A}
+  @media (prefers-color-scheme:light){:root{--bg:#fff;--fg:#1c1c1e;--line:#d1d1d6}}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:13px -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  main{box-sizing:border-box;height:100%;display:flex;flex-direction:column;gap:8px;padding:14px}
+  h1{margin:0;font-size:13px}
+  #what{opacity:.7;font:11px ui-monospace,Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  textarea{flex:1;resize:none;padding:8px;border-radius:8px;border:1px solid var(--line);background:transparent;color:inherit;font:inherit}
+  .row{display:flex;gap:8px;align-items:center}
+  #count{margin-right:auto;font-size:11px;opacity:.55}
+  #msg{font-size:11px;color:var(--deny)}
+  button{padding:6px 14px;border:0;border-radius:8px;font:600 12px inherit;cursor:pointer;background:var(--line);color:inherit}
+  button.deny{background:var(--deny);color:#fff}
+  button:disabled{opacity:.5}
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title"></h1>
+  <div id="what"></div>
+  <textarea id="reason" maxlength="500" autofocus></textarea>
+  <div id="msg"></div>
+  <div class="row"><span id="count">0/500</span><button id="cancel"></button><button id="send" class="deny"></button></div>
+</main>
+<script>
+(function () {
+  'use strict';
+  const invoke = window.__TAURI__.core.invoke;
+  const zh = /^zh/i.test(navigator.language || '');
+  const T = zh
+    ? { title: '拒绝并说明理由', send: '拒绝', cancel: '取消', gone: '该请求已处理或已超时', failed: '发送失败' }
+    : { title: 'Deny with a reason', send: 'Deny', cancel: 'Cancel', gone: 'Already answered or timed out', failed: 'Could not send' };
+  let id = '';
+  const $ = s => document.getElementById(s);
+  $('title').textContent = T.title;
+  $('send').textContent = T.send;
+  $('cancel').textContent = T.cancel;
+  $('send').disabled = true; // until we know which request this window answers
+  const close = () => window.__TAURI__.window.getCurrentWindow().close();
+
+  // Which request (set by the island when it opened us), and is it still waiting?
+  Promise.all([invoke('dc_approval_reason_target'), invoke('dc_approval_list')]).then(([target, list]) => {
+    id = String(target || '');
+    const a = (list || []).find(x => x.id === id);
+    if (!a) { $('msg').textContent = T.gone; setTimeout(close, 1500); return; }
+    $('what').textContent = `${a.tool_name}: ${a.summary}`;
+    $('send').disabled = false;
+  }).catch(() => { $('msg').textContent = T.failed; });
+
+  $('reason').addEventListener('input', () => { $('count').textContent = `${$('reason').value.length}/500`; });
+  $('cancel').onclick = close; // closing is not a decision
+  function send() {
+    if (!id || $('send').disabled) return; // Ctrl+Enter before the target is known, or twice
+    $('send').disabled = true;
+    invoke('dc_approval_decide', { id, action: 'deny', message: $('reason').value.slice(0, 500) })
+      .then(ok => { if (ok) close(); else { $('msg').textContent = T.gone; setTimeout(close, 1500); } })
+      .catch(() => { $('msg').textContent = T.failed; $('send').disabled = false; });
+  }
+  $('send').onclick = send;
+  $('reason').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send(); if (e.key === 'Escape') close(); });
+})();
+</script>
+</body>
+</html>

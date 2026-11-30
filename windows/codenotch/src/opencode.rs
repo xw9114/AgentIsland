@@ -312,7 +312,7 @@ fn get(url: &str, cred: &Credential) -> ureq::Request {
     let mut req = ureq::get(url)
         .set("Authorization", &format!("Bearer {}", cred.token))
         .set("Accept", "application/json")
-        .set("User-Agent", concat!("codenotch/", env!("CARGO_PKG_VERSION"), " (Windows)"))
+        .set("User-Agent", concat!("agentisland/", env!("CARGO_PKG_VERSION"), " (Windows)") /* [agentisland] */)
         .timeout(Duration::from_secs(15));
     if let Some(org) = &cred.org {
         req = req.set("x-opencode-org-id", org);

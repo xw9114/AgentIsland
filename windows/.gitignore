@@ -1,3 +1,6 @@
 target/
 *.log
 codenotch/gen/
+codenotch/ui-dist/
+# [agentisland] the root .gitignore ignores every build/ (Xcode); this one holds build.rs sources
+!codenotch/build/

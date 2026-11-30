@@ -1,5 +1,10 @@
 //! Four-state machine: attention > running > done > idle (ordered by attention cost).
 //! done persists: it is cleared only by a new UserPromptSubmit for that session, the user's ✕, or the > 24 h stale sweep.
+//!
+//! [agentisland] adds a fifth state, `error` (a turn ended by StopFailure), and an `unread` flag that
+//! is independent of the state: a finished turn stays unread even after the session starts working
+//! again, until the user has actually looked. `Snapshot::island` folds everything into the single
+//! colour the pill shows: attention > error > running > idle.
 
 use serde::Serialize;
 use std::collections::HashMap;
@@ -9,6 +14,8 @@ pub const ST_RUNNING: &str = "running";
 pub const ST_ATTENTION: &str = "attention";
 pub const ST_DONE: &str = "done";
 pub const ST_IDLE: &str = "idle";
+/// [agentisland] the last turn ended on an API error (StopFailure)
+pub const ST_ERROR: &str = "error";
 
 const RUNNING_STALE_MS: u64 = 30 * 60 * 1000; // running with no event for 30 min is treated as an abnormal exit
 const DONE_STALE_MS: u64 = 24 * 3600 * 1000; // stale done entries are removed after 24 h
@@ -54,6 +61,10 @@ pub struct Session {
     /// Time of the last real hook event; watcher inference is ignored while hook data is fresh
     #[serde(skip)]
     pub last_hook: u64,
+    /// [agentisland] a finished turn the user has not looked at yet
+    pub unread: bool,
+    /// [agentisland] StopFailure error type (rate_limit, authentication_failed, server_error…)
+    pub error: String,
 }
 
 /// Hook data is considered fresh within this window, and watcher inference yields to it
@@ -72,6 +83,12 @@ pub struct Snapshot {
     pub clock_24h: bool,
     /// Whether dragging / wheel resizing is allowed (the page enables the gestures from it)
     pub drag: bool,
+    /// [agentisland] the one state the pill is coloured by: attention > error > running > idle
+    pub island: String,
+    /// [agentisland] sessions with an unread finished turn (the corner badge)
+    pub unread: usize,
+    /// [agentisland] pending island approvals (from the process-wide approval queue)
+    pub approvals: Vec<crate::dc::approval::ApprovalView>,
 }
 
 #[derive(Default)]
@@ -142,6 +159,8 @@ impl Store {
                 last_event: now,
                 cwd: cwd.clone(),
                 last_hook: 0,
+                unread: false,
+                error: String::new(),
             });
         // Source arbitration: a session with fresh hook data does not accept watcher inference
         if ev.src == "watch" && s.last_hook > 0 && now.saturating_sub(s.last_hook) < HOOK_FRESH_MS {
@@ -156,6 +175,8 @@ impl Store {
             s.attn.clone(),
             s.prompt.clone(),
             s.model.clone(),
+            s.unread, // [agentisland]
+            s.error.clone(),
         );
         s.last_event = now;
         if ev.ppid != 0 {
@@ -180,6 +201,7 @@ impl Store {
                 }
                 s.state = ST_RUNNING.into();
                 s.attn.clear();
+                s.error.clear(); // [agentisland] working again: the error is over, unread is not
                 if !ev.prompt.is_empty() {
                     s.prompt = truncate(&ev.prompt, 120);
                 }
@@ -201,8 +223,20 @@ impl Store {
                 if s.state != ST_DONE {
                     s.total = now.saturating_sub(s.started);
                 }
+                // [agentisland] only a real transition out of work is unread; a session first seen
+                // as done (startup, the watcher catching up) is not news
+                if s.state == ST_RUNNING || s.state == ST_ATTENTION {
+                    s.unread = true;
+                }
                 s.state = ST_DONE.into();
                 s.attn.clear();
+            }
+            // [agentisland] StopFailure: the turn ended on an API error
+            "stop_failure" => {
+                s.state = ST_ERROR.into();
+                s.attn.clear();
+                let kind = if ev.message.is_empty() { "unknown" } else { ev.message.as_str() };
+                s.error = truncate(kind, 60);
             }
             _ => {}
         }
@@ -213,6 +247,8 @@ impl Store {
             s.attn.clone(),
             s.prompt.clone(),
             s.model.clone(),
+            s.unread,
+            s.error.clone(),
         ) != before
     }
 
@@ -225,17 +261,53 @@ impl Store {
     }
 
     /// Seen-clears-it: done sessions matching the predicate become idle (and the sweep removes them later)
+    ///
+    /// [agentisland] seeing a session also clears its unread badge and an error state.
     pub fn ack_done<F: Fn(&Session) -> bool>(&mut self, f: F) -> bool {
         let now = now_ms();
         let mut changed = false;
         for s in self.map.values_mut() {
-            if s.state == ST_DONE && f(s) {
-                s.state = ST_IDLE.into();
-                s.last_event = now;
+            let seeable = s.state == ST_DONE || s.state == ST_ERROR || s.unread;
+            if seeable && f(s) {
+                if s.state == ST_DONE || s.state == ST_ERROR {
+                    s.state = ST_IDLE.into();
+                    s.error.clear();
+                    s.last_event = now;
+                }
+                s.unread = false;
                 changed = true;
             }
         }
         changed
+    }
+
+    /// [agentisland] The island card stayed open long enough to be read: everything on it is seen.
+    pub fn ack_all(&mut self) -> bool {
+        self.ack_done(|_| true)
+    }
+
+    /// [agentisland] Puts a session waiting on an island approval into attention, with a summary.
+    pub fn mark_waiting(&mut self, session_id: &str, cwd: &str, summary: &str) -> bool {
+        self.apply(HookEvent {
+            e: "attention".into(),
+            session_id: session_id.into(),
+            ppid: 0,
+            cwd: cwd.into(),
+            prompt: String::new(),
+            message: summary.into(),
+            tool_name: String::new(),
+            tool_cmd: String::new(),
+            model: String::new(),
+            src: "hook",
+        })
+    }
+
+    /// [agentisland] The title a session is shown under (project · id), for approval cards.
+    pub fn title_for(&self, session_id: &str, cwd: &str) -> String {
+        self.map
+            .get(session_id)
+            .map(|s| s.title.clone())
+            .unwrap_or_else(|| title_of(cwd, session_id))
     }
 
     /// Stale sweep; returns whether anything changed
@@ -250,9 +322,13 @@ impl Store {
         }
         let before = self.map.len();
         self.map.retain(|_, s| {
-            !(s.state == ST_IDLE && now.saturating_sub(s.last_event) > IDLE_DROP_MS
-                || s.state == ST_DONE && now.saturating_sub(s.last_event) > DONE_STALE_MS
-                || s.state == ST_ATTENTION && now.saturating_sub(s.last_event) > ATTENTION_STALE_MS)
+            let age = now.saturating_sub(s.last_event);
+            // [agentisland] an unread idle session waits for the user (up to the done window), and an
+            // error is swept like a done
+            !(s.state == ST_IDLE && age > IDLE_DROP_MS && (!s.unread || age > DONE_STALE_MS)
+                || s.state == ST_DONE && age > DONE_STALE_MS
+                || s.state == ST_ERROR && age > DONE_STALE_MS
+                || s.state == ST_ATTENTION && age > ATTENTION_STALE_MS)
         });
         changed || self.map.len() != before
     }
@@ -265,9 +341,10 @@ impl Store {
         let mut sessions: Vec<Session> = self.map.values().cloned().collect();
         let rank = |st: &str| match st {
             ST_ATTENTION => 0,
-            ST_RUNNING => 1,
-            ST_DONE => 2,
-            _ => 3,
+            ST_ERROR => 1, // [agentisland]
+            ST_RUNNING => 2,
+            ST_DONE => 3,
+            _ => 4,
         };
         sessions.sort_by(|a, b| {
             rank(&a.state)
@@ -286,6 +363,8 @@ impl Store {
             .find(|k| counts.get(**k).copied().unwrap_or(0) > 0)
             .map(|k| k.to_string())
             .unwrap_or_else(|| ST_IDLE.to_string());
+        let island = island_state(&sessions); // [agentisland]
+        let unread = sessions.iter().filter(|s| s.unread).count();
         Snapshot {
             sessions,
             agg,
@@ -294,8 +373,21 @@ impl Store {
             lang_resolved: lang_resolved.to_string(),
             clock_24h,
             drag,
+            island,
+            unread,
+            approvals: crate::dc::approval::queue().views(),
         }
     }
+}
+
+/// [agentisland] The pill's colour state: attention > error > running > idle. `done` is not a colour
+/// of its own here; the unread badge carries it.
+pub fn island_state(sessions: &[Session]) -> String {
+    [ST_ATTENTION, ST_ERROR, ST_RUNNING]
+        .iter()
+        .find(|k| sessions.iter().any(|s| s.state == **k))
+        .map(|k| k.to_string())
+        .unwrap_or_else(|| ST_IDLE.to_string())
 }
 
 #[cfg(test)]
@@ -353,5 +445,136 @@ mod tests {
         store.map.get_mut("s").unwrap().state = ST_ATTENTION.into();
         store.sweep();
         assert!(store.map.contains_key("s"));
+    }
+
+    // ---- [agentisland] error state, unread badge, island colour ----
+
+    fn with_message(mut ev: HookEvent, msg: &str) -> HookEvent {
+        ev.message = msg.into();
+        ev
+    }
+
+    fn snap(store: &Store) -> Snapshot {
+        store.snapshot("auto", "zh", true, false)
+    }
+
+    #[test]
+    fn stop_failure_is_an_error_with_its_type() {
+        let mut store = Store::default();
+        store.apply(event("running", "s", "C:/work"));
+        assert!(store.apply(with_message(event("stop_failure", "s", "C:/work"), "rate_limit")));
+        let s = &store.map["s"];
+        assert_eq!(s.state, ST_ERROR);
+        assert_eq!(s.error, "rate_limit");
+        assert_eq!(snap(&store).island, ST_ERROR);
+    }
+
+    #[test]
+    fn stop_failure_without_a_type_says_unknown() {
+        let mut store = Store::default();
+        store.apply(event("stop_failure", "s", ""));
+        assert_eq!(store.map["s"].error, "unknown");
+    }
+
+    #[test]
+    fn working_again_clears_the_error() {
+        let mut store = Store::default();
+        store.apply(with_message(event("stop_failure", "s", ""), "server_error"));
+        store.apply(event("running", "s", ""));
+        assert_eq!(store.map["s"].state, ST_RUNNING);
+        assert!(store.map["s"].error.is_empty());
+    }
+
+    #[test]
+    fn a_finished_turn_is_unread_until_seen() {
+        let mut store = Store::default();
+        store.apply(event("running", "s", ""));
+        store.apply(event("done", "s", ""));
+        assert!(store.map["s"].unread);
+        assert_eq!(snap(&store).unread, 1);
+        // Working again does not count as having looked
+        store.apply(event("running", "s", ""));
+        assert!(store.map["s"].unread);
+        assert!(store.ack_all());
+        assert!(!store.map["s"].unread);
+        assert_eq!(snap(&store).unread, 0);
+        assert_eq!(store.map["s"].state, ST_RUNNING, "acking never stops a working session");
+    }
+
+    #[test]
+    fn a_session_first_seen_as_done_is_not_unread() {
+        let mut store = Store::default();
+        store.apply(event("done", "s", ""));
+        assert!(!store.map["s"].unread);
+    }
+
+    #[test]
+    fn ack_clears_error_and_done() {
+        let mut store = Store::default();
+        store.apply(event("running", "a", ""));
+        store.apply(event("done", "a", ""));
+        store.apply(event("stop_failure", "b", ""));
+        assert!(store.ack_all());
+        assert_eq!(store.map["a"].state, ST_IDLE);
+        assert_eq!(store.map["b"].state, ST_IDLE);
+        assert!(store.map["b"].error.is_empty());
+        assert!(!store.ack_all(), "nothing left to see");
+    }
+
+    #[test]
+    fn ack_by_predicate_only_touches_matching_sessions() {
+        let mut store = Store::default();
+        for id in ["a", "b"] {
+            store.apply(event("running", id, ""));
+            store.apply(event("done", id, ""));
+        }
+        store.ack_done(|s| s.id == "a");
+        assert!(!store.map["a"].unread);
+        assert!(store.map["b"].unread);
+    }
+
+    #[test]
+    fn island_priority_is_attention_error_running_idle() {
+        let mut store = Store::default();
+        assert_eq!(snap(&store).island, ST_IDLE);
+        store.apply(event("running", "r", ""));
+        assert_eq!(snap(&store).island, ST_RUNNING);
+        store.apply(event("stop_failure", "e", ""));
+        assert_eq!(snap(&store).island, ST_ERROR);
+        store.apply(event("attention", "a", ""));
+        assert_eq!(snap(&store).island, ST_ATTENTION);
+        // done alone is not a colour: the badge carries it
+        let mut only_done = Store::default();
+        only_done.apply(event("running", "d", ""));
+        only_done.apply(event("done", "d", ""));
+        assert_eq!(snap(&only_done).island, ST_IDLE);
+        assert_eq!(snap(&only_done).agg, ST_DONE, "upstream's agg is unchanged");
+    }
+
+    #[test]
+    fn an_unread_idle_session_outlives_the_idle_drop() {
+        let mut store = Store::default();
+        store.apply(event("running", "s", ""));
+        store.apply(event("done", "s", ""));
+        {
+            let s = store.map.get_mut("s").unwrap();
+            s.state = ST_IDLE.into();
+            s.last_event = now_ms() - IDLE_DROP_MS - 1000;
+        }
+        store.sweep();
+        assert!(store.map.contains_key("s"), "kept while unread");
+        store.map.get_mut("s").unwrap().unread = false;
+        store.sweep();
+        assert!(!store.map.contains_key("s"));
+    }
+
+    #[test]
+    fn mark_waiting_sets_attention_with_summary() {
+        let mut store = Store::default();
+        assert!(store.mark_waiting("s", "C:/proj/app", "Bash: npm test"));
+        assert_eq!(store.map["s"].state, ST_ATTENTION);
+        assert_eq!(store.map["s"].attn, "Bash: npm test");
+        assert!(store.title_for("s", "").starts_with("app · "));
+        assert!(store.title_for("other", "C:/x/y").starts_with("y · "));
     }
 }

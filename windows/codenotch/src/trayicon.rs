@@ -14,12 +14,12 @@
 /// application icon, which carries its own colour and is legible on any taskbar. Windows, unlike
 /// macOS, does not tint tray icons, so a template mark is not an option.
 pub fn app_mark() -> Option<tauri::image::Image<'static>> {
-    tauri::image::Image::from_bytes(include_bytes!("../icons/tray-color.png")).ok()
+    tauri::image::Image::from_bytes(include_bytes!("../../agentisland-assets/icons/tray-color.png") /* [agentisland] */).ok()
 }
 
 /// The same icon as a `data:` URL, so the settings window shows what the taskbar shows.
 pub fn app_mark_data_url() -> Option<String> {
-    png_data_url(include_bytes!("../icons/tray-color.png"))
+    png_data_url(include_bytes!("../../agentisland-assets/icons/tray-color.png") /* [agentisland] */)
 }
 
 /// Wraps PNG bytes that are already encoded (the bundled tray mark, or a provider's own icon) as a

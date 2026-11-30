@@ -8,8 +8,11 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_updater::UpdaterExt;
 
-const RELEASE_API: &str = "https://api.github.com/repos/vinzdg/codenotch/releases/latest";
-const INSTALLER_NAME: &str = "Codenotch-Setup.exe";
+// [agentisland] our own releases; upstream's would offer to install the original Codenotch
+fn release_api() -> String {
+    format!("https://api.github.com/repos/{}/releases/latest", agentisland_brand::RELEASE_REPO)
+}
+const INSTALLER_NAME: &str = agentisland_brand::INSTALLER_NAME;
 const UNSET_PUBKEY: &str = "REPLACE_WITH_TAURI_PUBLIC_KEY";
 const CHECK_ERROR: &str = "Could not check for updates";
 const INSTALL_ERROR: &str = "Could not install the update";
@@ -89,9 +92,9 @@ fn latest_windows_release(current: &Version) -> Result<Option<Version>, String> 
         .timeout(Duration::from_secs(12))
         .build();
     let body = agent
-        .get(RELEASE_API)
+        .get(&release_api())
         .set("Accept", "application/vnd.github+json")
-        .set("User-Agent", "Codenotch-Windows")
+        .set("User-Agent", "AgentIsland-Windows")
         .call()
         .map_err(|e| e.to_string())?
         .into_string()
@@ -225,7 +228,7 @@ pub fn open_update_installer() -> Result<(), String> {
     };
     let version = Version::parse(&version).map_err(|e| e.to_string())?;
     let url = format!(
-        "https://github.com/vinzdg/codenotch/releases/download/v{version}/{INSTALLER_NAME}"
+        "https://github.com/{}/releases/download/v{version}/{INSTALLER_NAME}", agentisland_brand::RELEASE_REPO
     );
     let mut command = std::process::Command::new("cmd");
     command.args(["/C", "start", "", &url]);
@@ -324,7 +327,7 @@ mod tests {
 
     fn release(tag: &str, windows: bool) -> String {
         let asset = if windows {
-            r#"[{"name":"Codenotch-Setup.exe"}]"#
+            r#"[{"name":"AgentIsland-Setup.exe"}]"#
         } else {
             "[]"
         };

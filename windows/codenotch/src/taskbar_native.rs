@@ -80,7 +80,7 @@ fn register_class() -> Result<HINSTANCE, String> {
             cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
             style: CS_HREDRAW | CS_VREDRAW, lpfnWndProc: Some(window_proc), hInstance: instance,
             hCursor: LoadCursorW(None, IDC_HAND).unwrap_or_default(),
-            lpszClassName: w!("CodenotchNativeTaskbar"), ..Default::default()
+            lpszClassName: w!("AgentIslandNativeTaskbar"), ..Default::default()
         };
         if RegisterClassExW(&class) == 0 { return Err(native_error("register class", &windows::core::Error::from_win32())); }
         Ok(instance.0 as usize)
@@ -126,7 +126,7 @@ pub fn create(app: AppHandle, parent: HWND, width: u32, height: u32, scale: f32,
         });
         STRIP.with(|slot| *slot.borrow_mut() = Some(state.clone()));
         let created = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
-            w!("CodenotchNativeTaskbar"), w!(""), WS_CHILD | WS_CLIPSIBLINGS,
+            w!("AgentIslandNativeTaskbar"), w!(""), WS_CHILD | WS_CLIPSIBLINGS,
             0, 0, width as i32, height as i32, parent, None, instance, Some(Rc::as_ptr(&state) as *const _));
         let window = match created {
             Ok(window) => window,
@@ -596,7 +596,7 @@ mod tests {
             let weak = Rc::downgrade(&state);
             STRIP.with(|slot| slot.replace(Some(state.clone())));
             let child = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP,
-                w!("CodenotchNativeTaskbar"), w!(""), WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 280, 42,
+                w!("AgentIslandNativeTaskbar"), w!(""), WS_CHILD | WS_CLIPSIBLINGS, 0, 0, 280, 42,
                 parent, None, instance, Some(Rc::as_ptr(&state) as *const _)).unwrap();
             let _child = Window(child);
             assert_eq!(hwnd(), Some(child));

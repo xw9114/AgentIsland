@@ -279,7 +279,7 @@ enum Run {
 fn read_once_raw() -> Run {
     let Some(script) = sidecar_path() else {
         return Run::NeedsAuth(
-            "Install the sidecar: copy qoder-usage.cjs to %APPDATA%\\codenotch\\qoder-sdk and run npm install @qoder-ai/qoder-agent-sdk there".into(),
+            "Install the sidecar: copy qoder-usage.cjs to %APPDATA%\\AgentIsland\\qoder-sdk and run npm install @qoder-ai/qoder-agent-sdk there".into(),
         );
     };
     match run_sidecar(&script) {
@@ -349,7 +349,7 @@ pub fn probe() -> String {
     };
     let side = match sidecar_path() {
         Some(p) => format!("sidecar {}", p.display()),
-        None => "sidecar not installed (see qoder-sdk in %APPDATA%\\codenotch)".into(),
+        None => "sidecar not installed (see qoder-sdk in %APPDATA%\\AgentIsland)".into(),
     };
     let mut node_cmd = Command::new(node_program());
     node_cmd.arg("--version").stdout(Stdio::null()).stderr(Stdio::null());

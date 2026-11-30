@@ -382,7 +382,7 @@ fn fetch_once(token: &str) -> Result<serde_json::Value, FetchErr> {
         .set("Authorization", &format!("Bearer {token}"))
         .set("Accept", "application/json")
         .set("X-GitHub-Api-Version", "2022-11-28")
-        .set("User-Agent", "Codenotch")
+        .set("User-Agent", "AgentIsland")
         .call()
     {
         Ok(r) => r.into_json::<serde_json::Value>().map_err(|e| FetchErr::Other(format!("parse: {e}"))),
@@ -397,7 +397,7 @@ fn read_once(prev: &UsageSnapshot) -> UsageSnapshot {
     let mut snap = prev.clone();
     let Some(creds) = read_credentials() else {
         snap.status = "needsAuth".into();
-        snap.note = "Run gh auth login — Codenotch borrows the GitHub CLI's session.".into();
+        snap.note = "Run gh auth login — AgentIsland borrows the GitHub CLI's session.".into();
         return snap;
     };
     match fetch_once(&creds.token) {
