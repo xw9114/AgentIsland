@@ -1,0 +1,22 @@
+{
+  "filePath": ".spec-workflow/steering/tech.md",
+  "currentVersion": 2,
+  "snapshots": [
+    {
+      "version": 1,
+      "filename": "snapshot-001.json",
+      "timestamp": "2026-11-30T10:48:30.404Z",
+      "trigger": "initial",
+      "approvalId": "approval_1796035710361_kmrmwinx6",
+      "approvalTitle": "技术架构文档 tech.md"
+    },
+    {
+      "version": 2,
+      "filename": "snapshot-002.json",
+      "timestamp": "2026-11-30T10:54:21.029Z",
+      "trigger": "approved",
+      "approvalId": "approval_1796035710361_kmrmwinx6",
+      "approvalTitle": "技术架构文档 tech.md"
+    }
+  ]
+}

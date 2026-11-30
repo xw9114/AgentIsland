@@ -1,0 +1,22 @@
+{
+  "filePath": ".spec-workflow/steering/product.md",
+  "currentVersion": 2,
+  "snapshots": [
+    {
+      "version": 1,
+      "filename": "snapshot-001.json",
+      "timestamp": "2026-11-30T10:26:32.097Z",
+      "trigger": "initial",
+      "approvalId": "approval_1796034392079_ip43qq6o2",
+      "approvalTitle": "产品愿景文档 product.md"
+    },
+    {
+      "version": 2,
+      "filename": "snapshot-002.json",
+      "timestamp": "2026-11-30T10:43:22.702Z",
+      "trigger": "approved",
+      "approvalId": "approval_1796034392079_ip43qq6o2",
+      "approvalTitle": "产品愿景文档 product.md"
+    }
+  ]
+}

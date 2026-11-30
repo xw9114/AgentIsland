@@ -1,0 +1,22 @@
+{
+  "filePath": ".spec-workflow/specs/island-mvp/tasks.md",
+  "currentVersion": 2,
+  "snapshots": [
+    {
+      "version": 1,
+      "filename": "snapshot-001.json",
+      "timestamp": "2026-11-30T11:16:44.460Z",
+      "trigger": "initial",
+      "approvalId": "approval_1796037404408_ykmjm485j",
+      "approvalTitle": "MVP 任务拆分 tasks.md"
+    },
+    {
+      "version": 2,
+      "filename": "snapshot-002.json",
+      "timestamp": "2026-11-30T12:38:38.565Z",
+      "trigger": "approved",
+      "approvalId": "approval_1796037404408_ykmjm485j",
+      "approvalTitle": "MVP 任务拆分 tasks.md"
+    }
+  ]
+}
