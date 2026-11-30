@@ -93,6 +93,7 @@ impl IslandColors {
 pub fn sanitize(cfg: &mut crate::config::Config) {
     cfg.approval_timeout_secs = clamp_approval_timeout(cfg.approval_timeout_secs);
     cfg.island_colors.sanitize();
+    crate::dc::relay::sanitize(&mut cfg.relays);
 }
 
 #[cfg(test)]

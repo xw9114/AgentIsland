@@ -140,3 +140,91 @@ pub fn dc_open_upstream() {
     }
     let _ = cmd.spawn();
 }
+
+// ---------------------------------------------------------------- relay balances
+
+use crate::dc::relay::{self, RelayInput, RelayRing, RelayView};
+use crate::dc::secrets;
+
+/// Relays as Settings lists them. Keys are never returned, only whether one is saved.
+#[tauri::command]
+pub fn dc_relay_list(app: AppHandle) -> Vec<RelayView> {
+    let st = app.state::<AppState>();
+    let cfg = st.cfg.lock().unwrap();
+    cfg.relays.iter().map(|r| relay::view(r, secrets::store())).collect()
+}
+
+/// Adds (no `id`) or edits a relay. A key typed in goes to the Credential Manager; leaving the key
+/// empty while editing keeps the saved one. Reads the relay right after saving.
+#[tauri::command]
+pub fn dc_relay_save(app: AppHandle, value: RelayInput) -> Result<RelayView, String> {
+    let view = {
+        let st = app.state::<AppState>();
+        let mut cfg = st.cfg.lock().unwrap();
+        let mut list = cfg.relays.clone();
+        let saved = relay::apply_input(&mut list, value, secrets::store())?;
+        cfg.relays = list;
+        crate::config::save_checked(&cfg)?;
+        relay::view(&saved, secrets::store())
+    };
+    relay::refresh(None);
+    Ok(view)
+}
+
+#[tauri::command]
+pub fn dc_relay_delete(app: AppHandle, id: String) -> Result<(), String> {
+    {
+        let st = app.state::<AppState>();
+        let mut cfg = st.cfg.lock().unwrap();
+        let mut list = cfg.relays.clone();
+        relay::remove(&mut list, &id, secrets::store())?;
+        cfg.relays = list;
+        crate::config::save_checked(&cfg)?;
+    }
+    relay::forget(&app, &id);
+    Ok(())
+}
+
+/// Re-reads one relay (a ring click) or all of them. False when it was read under 30 s ago.
+#[tauri::command]
+pub fn dc_relay_refresh(id: Option<String>) -> bool {
+    relay::refresh(id.as_deref())
+}
+
+#[tauri::command]
+pub fn dc_relay_rings() -> Vec<RelayRing> {
+    relay::rings()
+}
+
+/// Settings' "Test": reads a relay once with what is in the form (the typed key, or the saved one
+/// when editing) without saving anything, and says what it found.
+#[tauri::command]
+pub async fn dc_relay_test(app: AppHandle, value: RelayInput) -> Result<String, String> {
+    let saved_secret = value.id.as_deref().and_then(|id| secrets::store().get(&relay::secret_target(id)));
+    let secret = value.secret.clone().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).or(saved_secret).ok_or("enter the key first")?;
+    let base = relay::fetch::normalize_base(&value.base_url)?;
+    let unit = value.unit.clone().filter(|u| !u.trim().is_empty()).unwrap_or_else(|| "$".into());
+    let kind = value.kind;
+    let _ = app; // reads nothing from app state: the form is the whole input
+    tauri::async_runtime::spawn_blocking(move || match kind {
+        relay::RelayKind::Sub2apiAdmin => {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+            relay::fetch::fetch_pools(&base, &secret, now).map(|pools| {
+                if pools.is_empty() {
+                    return "connected · no upstream accounts".to_string();
+                }
+                pools.iter().map(|p| format!("{} {}/{} healthy, {:.0}% left", relay::parse::platform_face(&p.platform).0, p.healthy, p.total, (1.0 - p.used) * 100.0)).collect::<Vec<_>>().join(" · ")
+            })
+        }
+        k => relay::fetch::fetch_key(&base, &secret, k, &unit).map(|(r, detected)| {
+            let kind = match detected {
+                relay::RelayKind::Sub2apiKey => "sub2api",
+                _ => "new-api",
+            };
+            if r.note.is_empty() { format!("connected · {kind}") } else { format!("connected · {kind} · {}", r.note) }
+        }),
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.message())
+}

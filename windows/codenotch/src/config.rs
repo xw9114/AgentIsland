@@ -197,6 +197,9 @@ pub struct Config {
     /// Pill colours per island state (idle / running / error / attention).
     #[serde(default)]
     pub island_colors: crate::dc::settings::IslandColors,
+    /// Relays whose balance or account pool gets a ring (keys live in the Credential Manager).
+    #[serde(default)]
+    pub relays: Vec<crate::dc::relay::RelayConfig>,
 }
 
 fn default_taskbar_mode() -> String { "off".into() }
@@ -461,6 +464,7 @@ impl Default for Config {
             approval_in_island: true,
             approval_timeout_secs: crate::dc::settings::default_approval_timeout_secs(),
             island_colors: Default::default(),
+            relays: Vec::new(),
         }
     }
 }

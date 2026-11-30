@@ -8,6 +8,8 @@
 pub mod approval;
 pub mod commands;
 pub mod providers;
+pub mod relay;
+pub mod secrets;
 pub mod settings;
 
 /// The build-time UI rebrand (build.rs) is tested here, where cargo test can reach it.

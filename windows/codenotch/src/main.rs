@@ -2398,7 +2398,13 @@ fn main() {
             dc::commands::dc_get_island_settings,
             dc::commands::dc_set_island_settings,
             dc::commands::dc_hooks_status,
-            dc::commands::dc_open_upstream
+            dc::commands::dc_open_upstream,
+            dc::commands::dc_relay_list,
+            dc::commands::dc_relay_save,
+            dc::commands::dc_relay_delete,
+            dc::commands::dc_relay_refresh,
+            dc::commands::dc_relay_rings,
+            dc::commands::dc_relay_test
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -2431,6 +2437,7 @@ fn main() {
             commandcode::start(handle.clone());
             qoder::start(handle.clone());
             mistral::start(handle.clone());
+            dc::relay::start(handle.clone()); // [agentisland] relay balances and account pools
             activity::start(handle.clone());
             reset_watch::start(handle.clone());
             // Collecting glyphs may read icon resources out of a few executables; do it off the main thread and push when done

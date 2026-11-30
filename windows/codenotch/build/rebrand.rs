@@ -56,11 +56,11 @@ pub fn rebrand_text(s: &str) -> String {
 pub const INJECTIONS: &[(&str, &str)] = &[
     (
         "notch.html",
-        "<!-- [agentisland] state colours, snake border, unread badge, approval card -->\n<link rel=\"stylesheet\" href=\"agentisland/island.css\"><script src=\"agentisland/island.js\"></script>\n",
+        "<!-- [agentisland] state colours, snake border, unread badge, approval card; relay rings -->\n<link rel=\"stylesheet\" href=\"agentisland/island.css\"><script src=\"agentisland/island.js\"></script><script src=\"agentisland/relay.js\"></script>\n",
     ),
     (
         "settings.html",
-        "<!-- [agentisland] approval, timeout, colours and hooks status in General -->\n<script src=\"agentisland/settings-ext.js\"></script>\n",
+        "<!-- [agentisland] approval, timeout, colours and hooks status in General; relays -->\n<script src=\"agentisland/settings-ext.js\"></script><script src=\"agentisland/settings-relay.js\"></script>\n",
     ),
 ];
 
@@ -169,10 +169,11 @@ mod tests {
         assert!(!dst.join("stale.html").exists(), "output is rebuilt from scratch");
         let notch = fs::read_to_string(dst.join("notch.html")).unwrap();
         assert!(notch.contains("<script>x</script><!-- [agentisland]"), "ours comes after the page script");
-        assert!(notch.ends_with("island.js\"></script>\n</body>"));
+        assert!(notch.ends_with("relay.js\"></script>\n</body>"), "relay.js after island.js: it wraps the same globals later");
+        assert!(notch.find("island.js").unwrap() < notch.find("relay.js").unwrap());
         let settings = fs::read_to_string(dst.join("settings.html")).unwrap();
         assert!(settings.starts_with("<body>AgentIsland<!--"));
-        assert!(settings.contains("settings-ext.js"));
+        assert!(settings.contains("settings-ext.js") && settings.contains("settings-relay.js"));
         assert_eq!(fs::read_to_string(src.join("notch.html")).unwrap(), "<body><script>x</script></body>", "ui/ untouched");
         let _ = fs::remove_dir_all(&root);
     }

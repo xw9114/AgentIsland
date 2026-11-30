@@ -80,3 +80,12 @@ body.folded.ai-approval #rest{animation:ai-pulse 1.2s ease-in-out infinite}
    chain so only .cell elements count. */
 #pill{gap:24px}
 #pill:has(> .cell ~ .cell ~ .cell ~ .cell ~ .cell ~ .cell){gap:14px}
+
+/* ---- relay account-pool rings: healthy/total inside the ring while the pointer is on it ---- */
+.ringwrap .ai-health{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  font:700 11px/1 ui-monospace,Consolas,monospace;letter-spacing:-.3px;opacity:0;pointer-events:none;transition:opacity .15s ease}
+.ringwrap:hover .ai-health{opacity:1}
+.ringwrap:has(.ai-health):hover .glyph{opacity:0;transition:opacity .15s ease}
+.ai-health[data-tone="good"]{color:#30D158}
+.ai-health[data-tone="warn"]{color:var(--ai-attention)}
+.ai-health[data-tone="bad"]{color:var(--ai-error)}
