@@ -123,3 +123,24 @@ test('ring spacing: wider up to five rings, upstream 14 px from six on', () => {
   const five = 5 * 44 + 4 * 24 + 2 * 18 + 2 * 38.7 + 28.5;
   assert.ok(five <= 650, `five rings need ${five} px`);
 });
+
+test('per-ring badges: Claude sessions badge the Claude ring', () => {
+  const s = st => ({ sessions: st });
+  assert.deepEqual(I.ringBadges(s([])), {});
+  assert.deepEqual(I.ringBadges(s([{ state: 'idle', unread: true }, { state: 'running', unread: true }])), { claude: '2' });
+  assert.deepEqual(I.ringBadges(s([{ state: 'error', unread: false }])), { claude: '!' });
+  assert.deepEqual(I.ringBadges(s([{ state: 'error', unread: true }])), { claude: '1' }, 'a count wins over the error mark');
+  assert.deepEqual(I.ringBadges(s(Array.from({ length: 12 }, () => ({ state: 'done', unread: true })))), { claude: '9+' });
+  assert.deepEqual(I.ringBadges(s([{ state: 'running', unread: false }])), {}, 'nothing to see: no badge');
+  // a session that names its agent badges that agent's ring
+  assert.deepEqual(I.ringBadges(s([{ provider: 'codex', state: 'done', unread: true }, { state: 'done', unread: true }])), { codex: '1', claude: '1' });
+  assert.deepEqual(I.ringBadges(null), {});
+});
+
+test('the badge sits on the first ring of that AI', () => {
+  const list = [{ id: 'codex', base: 'codex' }, { id: 'claude', base: 'claude' }, { id: 'claude@work', base: 'claude' }, { id: 'relay:r1:anthropic', base: 'relay' }];
+  assert.equal(I.badgeCellFor(list, 'claude'), 'claude');
+  assert.equal(I.badgeCellFor([{ id: 'claude@home', base: 'claude' }], 'claude'), 'claude@home', 'whatever the first Claude account is called');
+  assert.equal(I.badgeCellFor(list, 'gemini'), null, 'no ring, no badge');
+  assert.equal(I.badgeCellFor(null, 'claude'), null);
+});

@@ -89,3 +89,8 @@ body.folded.ai-approval #rest{animation:ai-pulse 1.2s ease-in-out infinite}
 .ai-health[data-tone="good"]{color:#30D158}
 .ai-health[data-tone="warn"]{color:var(--ai-attention)}
 .ai-health[data-tone="bad"]{color:var(--ai-error)}
+
+/* ---- the unread badge again, above the AI it is about (top-right of its ring) ---- */
+.ringwrap .ai-ring-badge{position:absolute;top:-4px;right:-6px;z-index:3;min-width:15px;height:15px;padding:0 3px;box-sizing:border-box;
+  border-radius:8px;background:var(--ai-error);color:#fff;font:700 9.5px/15px -apple-system,"Segoe UI",sans-serif;text-align:center;
+  pointer-events:none;box-shadow:0 0 0 1.5px var(--pill)}

@@ -109,7 +109,35 @@
     return !!snap && ((snap.unread || 0) > 0 || snap.island === 'error');
   }
 
-  const api = { islandState, badgeText, safeColor, colorVars, langOf, approvalModel, secondsLeft, badgeCorner, needsSeen, TEXT, DEFAULT_COLORS, SEEN_AFTER_MS };
+  /**
+   * The same badge, per AI ring: {providerBase: text}. Sessions come from Claude Code (its hooks and
+   * the transcript watcher), so today they all belong to the Claude ring; a session that names its
+   * `provider` goes to that ring instead, which is how other agents will join once they report
+   * finished turns. A ring gets the count of its unread sessions, or "!" when one ended on an error.
+   */
+  function ringBadges(state) {
+    const per = {};
+    for (const s of (state && Array.isArray(state.sessions)) ? state.sessions : []) {
+      const p = String(s.provider || 'claude');
+      const e = per[p] || (per[p] = { unread: 0, error: false });
+      if (s.unread) e.unread += 1;
+      if (s.state === 'error') e.error = true;
+    }
+    const out = {};
+    for (const p in per) {
+      const text = badgeText(per[p].unread, per[p].error ? 'error' : 'idle');
+      if (text) out[p] = text;
+    }
+    return out;
+  }
+
+  /** The ring a provider's badge sits on: its first cell (a second Claude account is `claude@work`). */
+  function badgeCellFor(list, base) {
+    const p = (Array.isArray(list) ? list : []).find(x => x && x.base === base);
+    return p ? p.id : null;
+  }
+
+  const api = { islandState, badgeText, safeColor, colorVars, langOf, approvalModel, secondsLeft, badgeCorner, needsSeen, ringBadges, badgeCellFor, TEXT, DEFAULT_COLORS, SEEN_AFTER_MS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined' || !window.__TAURI__ || typeof card === 'undefined') return;
 
@@ -159,12 +187,36 @@
     snake.setAttribute('transform', contourStroke.getAttribute('transform') || '');
   }
 
+  // The badge again, above the AI it is about: top-right of that AI's ring
+  function paintRingBadges() {
+    // upstream's state listener updates stateSnap before it re-renders the rings, so read that one
+    const s = (typeof stateSnap !== 'undefined' && stateSnap) || snap;
+    const want = ringBadges(s);
+    const list = providers();
+    const targets = {};
+    for (const base in want) {
+      const id = badgeCellFor(list, base);
+      if (id) targets[id] = want[base];
+    }
+    pill.querySelectorAll('.cell').forEach(cell => {
+      const wrap = cell.querySelector('.ringwrap');
+      if (!wrap) return;
+      const text = targets[cell.dataset.p] || '';
+      let b = wrap.querySelector('.ai-ring-badge');
+      if (!text) { if (b) b.remove(); return; }
+      if (!b) { b = document.createElement('div'); b.className = 'ai-ring-badge'; b.setAttribute('aria-hidden', 'true'); wrap.appendChild(b); }
+      b.textContent = text;
+      b.classList.toggle('alert', text === '!');
+    });
+  }
+
   function applyState() {
     const island = islandState(snap);
     document.body.dataset.island = island;
     document.body.classList.toggle('ai-approval', hasApprovals() || island === 'attention');
     syncSnake();
     placeBadge();
+    paintRingBadges();
   }
 
   function applyColors(colors) {
@@ -242,6 +294,13 @@
   }, 1000);
 
   // ----- wrapping upstream -----
+
+  // Rings are rebuilt when providers come and go: put the per-ring badges back every time
+  const origRenderRing = renderRing;
+  renderRing = function () {
+    origRenderRing.apply(this, arguments);
+    paintRingBadges();
+  };
 
   const origRenderCard = renderCard;
   renderCard = function () {
