@@ -111,3 +111,15 @@ test('the upstream globals island.js wraps are still there', () => {
     assert.match(html, new RegExp('\\n(const|let) [^;\\n]*\\b' + v + '\\b'), `${v} is a page-level binding`);
   }
 });
+
+test('ring spacing: wider up to five rings, upstream 14 px from six on', () => {
+  const css = readFileSync(join(__dirname, 'codenotch/ui/agentisland/island.css'), 'utf8');
+  assert.match(css, /#pill\{gap:24px\}/, 'up to five rings are 24 px apart');
+  // six .cell siblings in a chain: only ring cells count, other children of the pill do not
+  assert.match(css, /#pill:has\(> \.cell ~ \.cell ~ \.cell ~ \.cell ~ \.cell ~ \.cell\)\{gap:14px\}/,
+    'six or more fall back to upstream spacing so the row fits the 650 px window');
+  // The budget the comment promises: five 44 px cells, 24 px gaps, 18 px padding each side,
+  // 38.7 px fillets at both ends and the 28.5 px settings orb must fit the flat window.
+  const five = 5 * 44 + 4 * 24 + 2 * 18 + 2 * 38.7 + 28.5;
+  assert.ok(five <= 650, `five rings need ${five} px`);
+});

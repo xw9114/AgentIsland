@@ -71,3 +71,12 @@ body.folded.ai-approval #rest{animation:ai-pulse 1.2s ease-in-out infinite}
 .ai-appr-left{margin-top:6px;font-size:10px;opacity:.55}
 .ai-appr-msg{font-size:11px;color:var(--ai-error)}
 .ai-appr-msg:empty{display:none}
+
+/* ---- ring spacing ----
+   Upstream packs the rings 14 px apart. Up to five rings get 24 px: five then measure
+   5×44 + 4×24 + 36 padding = 352 px, 457 px with both fillets and the settings orb, well inside the
+   650 px window (the Size setting zooms the whole page, so this budget holds at every size). Six or
+   more go back to upstream's 14 px so a long row never outgrows the window. Counted with a sibling
+   chain so only .cell elements count. */
+#pill{gap:24px}
+#pill:has(> .cell ~ .cell ~ .cell ~ .cell ~ .cell ~ .cell){gap:14px}
