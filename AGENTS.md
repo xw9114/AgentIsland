@@ -47,6 +47,12 @@
   - 变更验收通过后串行合入 `main`；另一方在自己的 worktree 执行 `git rebase main` 同步。
 - **统一换行符（LF）**：根目录 `.gitattributes` 统一约定文本文件为 `LF`（`*.ps1` / `*.bat` / `*.cmd` 为 `CRLF`）。双方写文件统一使用 `LF`，避免产生纯换行符噪音 diff。
 - **热点文件单写者**：`Cargo.toml`、`tauri.conf.json`、`build/rebrand.rs`、`.github/workflows/windows.yml`、`windows/scripts/verify.ps1` 由 Claude 统一维护；UI Agent 如需新增 `INJECTIONS` 注入项，在交接中注明由 Claude 统一合入。
+- **公开仓库不写真实环境**：本仓库是 `vinzdg/codenotch` 的公开 fork。凡是进入 git 的内容（代码、文档、测试数据、截图、提交说明、PR 描述），都不能写真实的 VPS 别名、主机名、IP、自建服务域名（中转站等）、本机用户名或路径、邮箱，密钥和 token 更是一律不写。
+  - 用占位写法：`<国内 VPS>`、`<海外 VPS>`、`<中转站域名>`、`<用户名>`；
+  - 示例和测试数据里的 IP 用文档保留段 `192.0.2.0/24`、`198.51.100.0/24`、`203.0.113.0/24`，域名用 `example.com`；
+  - 仓库自身的标识（如 workflow 里的 `xw9114/AgentIsland`）不受此限；
+  - **自动检查**：`verify.ps1` 第一步会把已跟踪的文件和 `.git/info/private-words` 逐一比对。这个词表每行一个真实名称，放在 `.git` 里，不会被提交，同一个 clone 的所有 worktree 共用。发现任何一项就判失败；本机没有这个词表时跳过这一步。
+  - 提交说明 `verify.ps1` 查不到，提交前需要自己检查一遍。
 - **只报不越权改后端**：UI & QA Agent 测出 Rust/后端或 JS 业务 Bug 时，**不直接改动 `src/dc/*.rs` 或业务 `.js`**，而是按第 5 节输出精准交接单交给 Claude 修复；同理 Claude 不大改已完成美化的 `.css` 样式体系。
 
 ---

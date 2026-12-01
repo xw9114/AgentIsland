@@ -150,11 +150,11 @@
 - 前端：`node --test test-agentisland-console.cjs`，覆盖对话跟随规则、历史过滤、卡片数据和时长/用量文字；
 - 真机（`#[ignore]`）：`live_snapshot` 已在 x86_64 和 aarch64 两台 VPS 上跑通，单次 2–5 秒。`live_snapshot_sees_an_agent` 在 `/tmp` 里用 `exec -a claude sleep 20` 起一个替身，并写一个 pid 文件，确认能认出 `claude`、对应到对话 `cfeed01`、cwd 是 `/tmp`，读完立即清理。两台都通过，事后没有残留；
 - 页面：在浏览器里用假的 `__TAURI__` 加载真实的 `console.html`/`console.js`，确认点 VPS 后列表、文件栏、对话、卡片、历史都同步；模拟 t3 窗口发来的事件时，控制台跟着切换，且不会反向再调用 `dc_vps_activate`。
-- 真实窗口（CDP，见第 6 节）：13 台主机里依次点 tencent-openclaw 和 singapore-openclaw。每次约 3 秒后，左侧高亮、卡片（系统、负载、内存、磁盘、CLI、t3、对话数）、第二栏切到 `/root`、对话区切到这台 VPS 的新对话，`dc_vps_active` 也返回同一台，页面没有 JS 报错。在 VPS 的 `/tmp` 里起一个 `exec -a claude sleep 60` 替身后点「刷新」，卡片显示「正在运行的 AI · 1｜Claude Code 2 秒 /tmp 外部」，随后清理了替身。t3 窗口跟随这一项还没在真实窗口里测过：测试机都没装 t3，打开 t3 窗口会去安装或启动服务。
+- 真实窗口（CDP，见第 6 节）：13 台主机里依次点 <国内 VPS> 和 <海外 VPS>。每次约 3 秒后，左侧高亮、卡片（系统、负载、内存、磁盘、CLI、t3、对话数）、第二栏切到 `/root`、对话区切到这台 VPS 的新对话，`dc_vps_active` 也返回同一台，页面没有 JS 报错。在 VPS 的 `/tmp` 里起一个 `exec -a claude sleep 60` 替身后点「刷新」，卡片显示「正在运行的 AI · 1｜Claude Code 2 秒 /tmp 外部」，随后清理了替身。t3 窗口跟随这一项还没在真实窗口里测过：测试机都没装 t3，打开 t3 窗口会去安装或启动服务。
 
 ## 4.7 网络不好的 VPS：装包走镜像，GitHub 借本机代理
 
-> 2026-12-02。国内节点（实测 tencent-openclaw）直连 GitHub、PyPI 都会超时，npm 官方源也偏慢。
+> 2026-12-02。国内节点（实测 <国内 VPS>）直连 GitHub、PyPI 都会超时，npm 官方源也偏慢。
 
 **装包：用镜像（在 VPS 上配置一次）**
 - npm 改用 `https://registry.npmmirror.com/`（原 `~/.npmrc` 已备份为 `~/.npmrc.bak-agentisland-<日期>`）。查一次包从几分钟降到约 1 秒；
@@ -179,7 +179,7 @@
   - 执行器只在借出代理时，才加 `-R` 和包装远程命令；
   - Codex 只在「可改文件」且借出代理时，才放开命令联网（续聊同样）；只读档位和 Claude 不受影响；
   - 卡片说明文字。
-- 真机（tencent-openclaw，直连 GitHub 超时）：
+- 真机（<国内 VPS>，直连 GitHub 超时）：
   - `live_git_reaches_github_through_the_forward`：经过隧道，`git ls-remote https://github.com/git/git HEAD` 在 8 秒内返回；
   - `live_real_agent_reaches_github`：真实 Codex 通过应用的对话链路，自己执行 `git ls-remote` 并拿到 HEAD。「完全放行」和「可改文件」两个档位都通过；加上联网参数之前，「可改文件」档位会被沙箱拦下。
 
@@ -242,7 +242,7 @@
   - `live_transfer_between_vpses`：VPS ↔ VPS（`scp -3`，另需设 `AGENTISLAND_LIVE_VPS2`）；
   - `live_stream_over_real_ssh`：把远端命令换成一段按 Claude JSONL 格式输出的脚本，确认提示词经 stdin 送达、逐行流式到达（不是结束后一次性到达）、解析和退出状态都正确；
   - `live_stream_stop_kills_the_remote_process`：停止后远端进程和 pid 文件都已清理。对照实验证实，只断开 ssh 时远端进程会继续运行，所以必须靠停止命令结束它。停止命令固定在 `sh -c` 下执行，不依赖用户的登录 shell。
-- **真实 Codex 端到端**（2026-12-02，tencent-openclaw，x86_64，codex-cli 0.172.0，走自建中转站）：`AGENTISLAND_LIVE_VPS=<别名> AGENTISLAND_LIVE_AGENT=codex cargo test -- --ignored live_real_agent --nocapture`。测试通过应用自己的 `Chat` + `SshRunner`，在 `/tmp` 的临时目录里依次执行：
+- **真实 Codex 端到端**（2026-12-02，<国内 VPS>，x86_64，codex-cli 0.172.0，走自建中转站）：`AGENTISLAND_LIVE_VPS=<别名> AGENTISLAND_LIVE_AGENT=codex cargo test -- --ignored live_real_agent --nocapture`。测试通过应用自己的 `Chat` + `SshRunner`，在 `/tmp` 的临时目录里依次执行：
   - 单聊：让 AI 创建文件，VPS 上的内容正确；
   - 续聊：沿用同一个 session id，能说出自己刚建的文件名；
   - 「实现 → 审查」流水线：两个环节都成功，审查环节读到了实现环节写的文件。

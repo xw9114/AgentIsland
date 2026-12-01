@@ -53,7 +53,7 @@
   - 账号字段见 `handler/dto/types.go` 的 `Account`；
   - 账号额度结构见 `service/account_usage_service.go` 的 `UsageInfo` / `UsageProgress`；
   - 状态和平台常量见 `domain/constants.go`。
-- **线上实测**：对 `api.xw9114.online` 发不带密钥的请求，`/v1/usage` 和 `/api/v1/admin/accounts` 都返回 401（路由存在）；sub2api 的错误 `code` 是字符串（如 `"UNAUTHORIZED"`），解析时已兼容。
+- **线上实测**：对 `<中转站域名>` 发不带密钥的请求，`/v1/usage` 和 `/api/v1/admin/accounts` 都返回 401（路由存在）；sub2api 的错误 `code` 是字符串（如 `"UNAUTHORIZED"`），解析时已兼容。
 
 ## 测试
 

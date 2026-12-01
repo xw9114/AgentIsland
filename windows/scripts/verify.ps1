@@ -47,7 +47,26 @@ function Test-DcClippy {
     }
 }
 
+# The repository is public: no real host alias, IP, own domain or user name in any tracked file
+# (AGENTS.md section 3). The words live in .git/info/private-words, which git never commits and
+# every worktree of this clone shares; without that file the check is skipped.
+function Test-PrivateWords {
+    $common = (& git rev-parse --git-common-dir).Trim()
+    $list = Join-Path $common 'info/private-words'
+    if (-not (Test-Path $list)) { Write-Host 'no .git/info/private-words here: skipped'; return }
+    $hits = @(& git grep -n -I -i -F -f $list -- ':/' 2>$null)
+    # git grep: 0 = found, 1 = nothing found, more = it failed
+    if ($LASTEXITCODE -gt 1) { throw "git grep exited with $LASTEXITCODE" }
+    if ($hits.Count) {
+        $hits | ForEach-Object { Write-Host $_ -ForegroundColor Yellow }
+        throw 'private names in tracked files: write placeholders instead (AGENTS.md section 3)'
+    }
+    Write-Host 'no private names in tracked files'
+    $global:LASTEXITCODE = 0
+}
+
 try {
+    Invoke-Gate 'No private names' { Test-PrivateWords }
     Invoke-Gate 'UI pages parse' { Invoke-Native node @('scripts/check-ui-scripts.mjs') }
 
     # Upstream's Node tests, in windows.yml order
