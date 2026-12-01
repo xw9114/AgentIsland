@@ -391,7 +391,7 @@ mod tests {
             let fake = format!(
                 "{finder}ss() {{ printf 'LISTEN 0 511 127.0.0.1:4000 0.0.0.0:* users:((\"node\",pid=42,fd=24))\\n'; }}\ncat() {{ printf '%s' '{cmdline}'; }}\nrunning\n"
             );
-            let out = std::process::Command::new(&sh).arg("-c").arg(&fake).output().unwrap();
+            let out = sh_command(&sh).arg("-c").arg(&fake).output().unwrap();
             assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), want, "{cmdline}");
         }
     }
@@ -439,7 +439,7 @@ mod tests {
         std::fs::create_dir_all(&up).unwrap();
         std::fs::write(pkg.join("t3"), "#!/bin/sh\necho t3 v9.9.9\n").unwrap();
         let run = |script: &str| {
-            std::process::Command::new(&sh).arg("-c").arg(script).env("HOME", sh_path(&home)).output().unwrap()
+            sh_command(&sh).arg("-c").arg(script).env("HOME", sh_path(&home)).output().unwrap()
         };
         let a = "t3-9.9.9-linux-x64.tar.gz";
         let made = run(&format!("chmod +x \"$HOME/pkg/t3-9.9.9/t3\" && cd \"$HOME/pkg\" && tar -czf \"$HOME/{UPLOAD_DIR}/{a}\" t3-9.9.9 && cd \"$HOME/{UPLOAD_DIR}\" && sha256sum {a} > SHA256SUMS"));
@@ -514,6 +514,19 @@ mod tests {
             }
         }
         Err(())
+    }
+
+    /// `sh` with its own folder first on PATH. Git's sh.exe finds sed, tr, tar and sha256sum next
+    /// to itself only when Git Bash set up PATH; launched from PowerShell or a CI step they are
+    /// missing, and the scripts quietly print nothing.
+    fn sh_command(sh: &Path) -> std::process::Command {
+        let mut cmd = std::process::Command::new(sh);
+        if let Some(dir) = sh.parent() {
+            let rest = std::env::var_os("PATH").unwrap_or_default();
+            let path = std::env::join_paths(std::iter::once(dir.to_path_buf()).chain(std::env::split_paths(&rest))).unwrap();
+            cmd.env("PATH", path);
+        }
+        cmd
     }
 
     #[test]
