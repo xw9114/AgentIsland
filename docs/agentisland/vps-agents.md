@@ -103,8 +103,9 @@
 - **一键安装 t3**：浮窗遇到「还没装 t3」时，提供「一键安装 t3」按钮。有些 VPS 下载 GitHub release 只有每秒约 10 KB，所以由本机代劳：
   1. 先检查 VPS 的 `uname -s/-m`，以及有没有 tar、sha256sum，得到平台（linux-x64、linux-arm64、darwin-arm64）；
   2. 本机向 `github.com/pingdotgg/t3code/releases/latest` 查询最新的正式版（只认 `x.y.z`），下载 `SHA256SUMS` 和对应的包，校验通过才保留，并缓存在 `%LOCALAPPDATA%\AgentIsland\t3\<版本>`，下一台 VPS 直接复用；
-  3. 用 scp 传到 VPS 的 `~/.t3/agentisland-upload/`，在 VPS 上再校验一次，解压到 `~/.t3/runtime/versions/<版本>`，并写入 `.install-complete`；
-  4. 再执行官方 `install.sh`（固定 `T3CODE_VERSION`）：它发现包已经就位，只会写 `~/.local/bin/t3` 启动脚本；装好后自动连接。
+  3. 安装包通过 `ssh … 'cat > ~/.t3/agentisland-upload/<包名>'` 从标准输入发送，应用自己写入数据，所以浮窗能显示准确的上传百分比（scp 在没有终端时不输出进度）；
+  4. 再用**一个 ssh 会话**完成安装：`SHA256SUMS` 和官方 `install.sh` 作为带引号的 here-document 放在脚本里一起发过去，原样写入；在 VPS 上再校验一次，解压到 `~/.t3/runtime/versions/<版本>` 并写入 `.install-complete`；然后执行固定 `T3CODE_VERSION` 的 `install.sh`，它发现包已经就位，只会写 `~/.local/bin/t3` 启动脚本；最后核对启动脚本运行的版本。装好后自动连接。
+  - 整个安装只连 3 次（检查、上传、安装）。有的 VPS 会限制短时间内的连接次数：实测连续第 7 次时报 `Connection closed by … port 22`，是 sshd 在认证前关掉了连接。遇到这类握手前被断开的错误，会隔 3 秒、6 秒各重试一次。
   - 也可以在 VPS 上自己执行 `curl -fsSL https://t3.codes/install.sh | sh`。两种方式都装在用户目录里，不需要 root，不改 shell 配置，也不碰认证文件。
 - **一台 VPS 只跑一个 t3 服务**：同一个 `~/.t3` 只能有一个服务，第二个会报 `ServerAlreadyRunningError`。所以启动脚本先用 `ss -ltnp` 加 `/proc/<pid>/cmdline` 找已经在跑的 t3 服务，有就沿用它自己的端口，没有才新启动；新服务一报错就立刻返回，不空等。
 - **转发进程随应用一起结束**：每条 ssh 转发都放进一个带 `KILL_ON_JOB_CLOSE` 的 Job Object。应用崩溃或被任务管理器结束时，Windows 也会把它们一并结束，不留孤儿进程。
@@ -112,7 +113,8 @@
   - 第一次连接：复用已有服务（3773）→ 转发 → 自动配对 → 显示 t3 欢迎页；
   - 关掉窗口后，本机的转发全部结束；再打开时直接进 `/`，已经是登录状态，不再配对；
   - 在 t3 页面里调用 `dc_vps_list` 会被拒绝（`not allowed by ACL`）；
-  - 浮窗可以收起成右上角的小按钮，绿点表示当前已连接。
+  - 浮窗可以收起成右上角的小按钮，绿点表示当前已连接；
+  - 一键安装：检查 → 本机下载（缓存后不再重复下载）→ 上传 → 安装，结果 `installed 0.1.13`；之后连接时自动拉起已停掉的服务，7 秒内打开页面，仍是登录状态。
 - t3 的 Web 界面不建议用 root 运行（它的预览浏览器沙箱会拒绝 root），尽量用普通用户登录 VPS。t3 默认收集匿名使用数据，关闭方法见它的隐私说明。
 
 ## 5. 安全

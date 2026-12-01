@@ -256,12 +256,28 @@ pub fn expected_sum(sums: &str, archive: &str) -> Option<String> {
     })
 }
 
-/// Unpacks the uploaded archive into the installer's layout, after checking it again there.
-pub fn place_script(version: &str, archive: &str) -> String {
-    format!(
+/// One ssh session for the whole setup (a VPS may close connections that come too fast — seen:
+/// "Connection closed by … port 22" on the 7th of a row): checks the uploaded archive again,
+/// unpacks it into the installer's layout, runs the uploaded official install.sh pinned to that
+/// version (it finds the release in place and only writes the `t3` launcher), then says the
+/// version the launcher runs.
+pub fn place_script(version: &str, archive: &str, sums: &str, install_sh: &str) -> Result<String, String> {
+    // The two small files ride along as quoted here-documents (taken byte for byte), so the
+    // archive is the only thing uploaded on its own
+    let doc = |name: &str, body: &str, end: &str| -> Result<String, String> {
+        if body.lines().any(|l| l == end) {
+            return Err(format!("{name} cannot be sent"));
+        }
+        let nl = if body.ends_with('\n') { "" } else { "\n" };
+        Ok(format!("cat > \"$up/{name}\" <<'{end}'\n{body}{nl}{end}\n"))
+    };
+    let sums_doc = doc("SHA256SUMS", sums, "AGENTISLAND_SUMS_END")?;
+    let install_doc = doc("install.sh", install_sh, "AGENTISLAND_INSTALL_END")?;
+    Ok(format!(
         r#"set -eu
 v='{version}'; a='{archive}'; up="$HOME/{UPLOAD_DIR}"; vd="$HOME/.t3/runtime/versions"
-mkdir -p "$vd"; st="$(mktemp -d "$vd/.staging-XXXXXX")"
+mkdir -p "$up"
+{sums_doc}{install_doc}mkdir -p "$vd"; st="$(mktemp -d "$vd/.staging-XXXXXX")"
 trap 'rm -rf "$st"' EXIT
 expected="$(grep " \*\{{0,1\}}$a\$" "$up/SHA256SUMS" | cut -d' ' -f1)"
 if command -v sha256sum >/dev/null 2>&1; then actual="$(sha256sum < "$up/$a" | cut -d' ' -f1)"; else actual="$(shasum -a 256 < "$up/$a" | cut -d' ' -f1)"; fi
@@ -270,10 +286,40 @@ tar -xzf "$up/$a" -C "$st" --strip-components=1
 "$st/t3" --version >/dev/null
 printf '%s\n' "$v" > "$st/.install-complete"
 rm -rf "$vd/$v"; mv "$st" "$vd/$v"; trap - EXIT
+if ! T3CODE_VERSION="$v" sh "$up/install.sh" > "$up/install.log" 2>&1; then
+  echo "AGENTISLAND:INSTALLFAIL"; tail -n 3 "$up/install.log"; exit 1
+fi
 rm -rf "$up"
-echo "AGENTISLAND:PLACED"
+printf 'AGENTISLAND:PLACED %s\n' "$("$HOME/.local/bin/t3" --version 2>&1 | head -n 1)"
 "#
-    )
+    ))
+}
+
+/// Receives the archive on stdin (sent by us, so we can count the bytes for a progress bar).
+pub fn upload_cmd(archive: &str) -> String {
+    format!("mkdir -p \"$HOME/{UPLOAD_DIR}\" && cat > \"$HOME/{UPLOAD_DIR}/{archive}\"")
+}
+
+/// What `place_script` said: Ok once the launcher runs the version that was installed.
+pub fn parse_place(out: &str, version: &str) -> Result<(), String> {
+    if out.contains("AGENTISLAND:BADSUM") {
+        return Err("the copy on the VPS does not match the release".into());
+    }
+    if out.contains("AGENTISLAND:INSTALLFAIL") {
+        let why = out.lines().skip_while(|l| !l.contains("AGENTISLAND:INSTALLFAIL")).skip(1).filter(|l| !l.trim().is_empty()).last().unwrap_or("install.sh failed");
+        return Err(format!("t3 setup: {}", why.trim()));
+    }
+    match out.lines().find_map(|l| l.trim().strip_prefix("AGENTISLAND:PLACED")) {
+        Some(v) if v.contains(version) => Ok(()),
+        Some(v) => Err(format!("t3 setup: the t3 command runs {}", v.trim())),
+        None => Err(format!("t3 setup: {}", out.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no answer"))),
+    }
+}
+
+/// Errors where the VPS shut the door before anything ran (too many connections too fast,
+/// MaxStartups, OpenSSH's per-source penalties): worth another try after a pause.
+pub fn retryable(err: &str) -> bool {
+    ["Connection closed by", "kex_exchange_identification", "Connection reset by", "banner exchange"].iter().any(|s| err.contains(s))
 }
 
 /// Where the window goes: the pairing link the first time, the app afterwards.
@@ -400,8 +446,14 @@ mod tests {
         if !made.status.success() {
             return; // no tar/sha256sum in this sh
         }
-        let out = run(&place_script("9.9.9", a));
-        assert!(String::from_utf8_lossy(&out.stdout).contains("AGENTISLAND:PLACED"), "{}", String::from_utf8_lossy(&out.stderr));
+        // Only the archive is uploaded; the sums and install.sh travel inside the script
+        let sums = std::fs::read_to_string(up.join("SHA256SUMS")).unwrap();
+        std::fs::remove_file(up.join("SHA256SUMS")).unwrap();
+        // install.sh as the real one behaves when the release is in place: writes the launcher
+        let install = "mkdir -p \"$HOME/.local/bin\"\nprintf '#!/bin/sh\\nexec \"%s\" \"$@\"\\n' \"$HOME/.t3/runtime/versions/$T3CODE_VERSION/t3\" > \"$HOME/.local/bin/t3\"\nchmod +x \"$HOME/.local/bin/t3\"";
+        let out = run(&place_script("9.9.9", a, &sums, install).unwrap());
+        let said = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert_eq!(parse_place(&said, "9.9.9"), Ok(()), "{said}{}", String::from_utf8_lossy(&out.stderr));
         let v = home.join(".t3/runtime/versions/9.9.9");
         assert_eq!(std::fs::read_to_string(v.join(".install-complete")).unwrap().trim(), "9.9.9");
         assert!(v.join("t3").is_file());
@@ -409,14 +461,41 @@ mod tests {
 
         // tampered archive: refused, nothing placed
         std::fs::create_dir_all(&up).unwrap();
-        let _ = run(&format!("cd \"$HOME/pkg\" && tar -czf \"$HOME/{UPLOAD_DIR}/{a}\" t3-9.9.9 && printf '%s  {a}\\n' {} > \"$HOME/{UPLOAD_DIR}/SHA256SUMS\"", "0".repeat(64)));
+        let _ = run(&format!("cd \"$HOME/pkg\" && tar -czf \"$HOME/{UPLOAD_DIR}/{a}\" t3-9.9.9"));
         std::fs::remove_dir_all(&v).unwrap();
-        let out = run(&place_script("9.9.9", a));
+        let wrong = format!("{}  {a}\n", "0".repeat(64));
+        let out = run(&place_script("9.9.9", a, &wrong, install).unwrap());
         assert!(String::from_utf8_lossy(&out.stdout).contains("AGENTISLAND:BADSUM"));
         assert!(!v.exists());
         let left: Vec<_> = std::fs::read_dir(home.join(".t3/runtime/versions")).unwrap().collect();
         assert!(left.is_empty(), "no staging folder left behind");
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_file_that_would_end_its_here_document_is_refused() {
+        assert!(place_script("1.0.0", "t3.tar.gz", "x\nAGENTISLAND_SUMS_END\ny", "#!/bin/sh\n").is_err());
+        assert!(place_script("1.0.0", "t3.tar.gz", "x\n", "#!/bin/sh\nAGENTISLAND_INSTALL_END\n").is_err());
+        let ok = place_script("1.0.0", "t3.tar.gz", "abc  t3.tar.gz", "#!/bin/sh\necho hi").unwrap();
+        assert!(ok.contains("<<'AGENTISLAND_SUMS_END'\nabc  t3.tar.gz\nAGENTISLAND_SUMS_END\n"), "quoted, and closed on a line of its own");
+        assert!(upload_cmd("t3-1.0.0-linux-x64.tar.gz").ends_with("cat > \"$HOME/.t3/agentisland-upload/t3-1.0.0-linux-x64.tar.gz\""));
+    }
+
+    #[test]
+    fn place_answers() {
+        assert_eq!(parse_place("AGENTISLAND:PLACED t3 v0.1.13\n", "0.1.13"), Ok(()));
+        assert_eq!(parse_place("AGENTISLAND:PLACED t3 v0.1.12\n", "0.1.13"), Err("t3 setup: the t3 command runs t3 v0.1.12".into()), "another t3 runs first");
+        assert_eq!(parse_place("AGENTISLAND:BADSUM\n", "0.1.13"), Err("the copy on the VPS does not match the release".into()));
+        assert_eq!(parse_place("AGENTISLAND:INSTALLFAIL\n\nt3 install: another t3 is already at /x/t3.\n", "0.1.13"), Err("t3 setup: t3 install: another t3 is already at /x/t3.".into()));
+        assert!(parse_place("", "0.1.13").is_err());
+    }
+
+    #[test]
+    fn only_a_closed_door_is_retried() {
+        assert!(retryable("Connection closed by 10.0.0.1 port 22"));
+        assert!(retryable("kex_exchange_identification: read: Connection reset by peer"));
+        assert!(!retryable("Permission denied (publickey)."));
+        assert!(!retryable("timed out after 30s"));
     }
 
     /// A Windows path as Git's sh reads it (C:\x → /c/x).

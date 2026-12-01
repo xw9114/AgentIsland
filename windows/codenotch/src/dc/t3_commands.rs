@@ -207,7 +207,7 @@ fn connect(app: &AppHandle, alias: &str, repair: bool) -> Result<(), String> {
     let port = t3::port_for(&links, alias, |p| !ours.contains(&p) && t3::local_port_free(p)).ok_or("no free port for t3")?;
 
     tell(app, alias, "starting", "");
-    let o = shell::run(&shell::ssh_exe(), &shell::ssh_args(&config, alias, "sh -s"), Some(t3::start_script(port).as_bytes()), Duration::from_secs(90))?;
+    let o = with_retry(|| shell::run(&shell::ssh_exe(), &shell::ssh_args(&config, alias, "sh -s"), Some(t3::start_script(port).as_bytes()), Duration::from_secs(90)))?;
     if o.stdout.is_empty() && !o.ok() {
         return Err(o.error_line());
     }
@@ -231,7 +231,7 @@ fn connect(app: &AppHandle, alias: &str, repair: bool) -> Result<(), String> {
         t3::app_url(port)
     } else {
         tell(app, alias, "pairing", "");
-        let o = shell::run(&shell::ssh_exe(), &shell::ssh_args(&config, alias, "sh -s"), Some(t3::pair_script().as_bytes()), Duration::from_secs(40))?;
+        let o = with_retry(|| shell::run(&shell::ssh_exe(), &shell::ssh_args(&config, alias, "sh -s"), Some(t3::pair_script().as_bytes()), Duration::from_secs(40)))?;
         t3::parse_pairing(&String::from_utf8_lossy(&o.stdout), port)?
     };
     links.hosts.insert(alias.to_string(), t3::HostLink { port, paired: true });
@@ -343,7 +343,7 @@ fn install(app: &AppHandle, alias: &str) -> Result<(), String> {
         return Err(format!("{alias} is not in the VPS folder"));
     }
     let config = vps::config_file(&dir);
-    let remote = |cmd: &str, stdin: Option<&str>, secs: u64| shell::run(&shell::ssh_exe(), &shell::ssh_args(&config, alias, cmd), stdin.map(str::as_bytes), Duration::from_secs(secs));
+    let remote = |cmd: &str, stdin: Option<&str>, secs: u64| with_retry(|| shell::run(&shell::ssh_exe(), &shell::ssh_args(&config, alias, cmd), stdin.map(str::as_bytes), Duration::from_secs(secs)));
 
     tell(app, alias, "install-check", "");
     let o = remote("sh -s", Some(t3::PREFLIGHT), 30)?;
@@ -371,43 +371,100 @@ fn install(app: &AppHandle, alias: &str) -> Result<(), String> {
     if !script.starts_with("#!/bin/sh") {
         return Err("unexpected install script from t3.codes".into());
     }
+    let setup = t3::place_script(&version, &archive, &sums, &script)?;
 
+    // The archive goes through ssh's stdin, so the picker can show how far it is
     tell(app, alias, "install-upload", "");
-    let o = remote(&format!("mkdir -p \"$HOME\"/{}", t3::UPLOAD_DIR), None, 30)?;
-    if !o.ok() {
-        return Err(o.error_line());
-    }
-    for local in [cache.join("SHA256SUMS"), file.clone()] {
-        let args = shell::scp_args(
-            &config,
-            &shell::Endpoint::Local(local.to_string_lossy().into_owned()),
-            &shell::Endpoint::Remote { alias: alias.to_string(), path: format!("{}/", t3::UPLOAD_DIR) },
-        );
-        let o = shell::run(&shell::scp_exe(), &args, None, Duration::from_secs(30 * 60))?;
-        if !o.ok() {
-            return Err(o.error_line());
+    let mut tries = 0;
+    loop {
+        match upload(app, alias, &config, &file, &archive) {
+            Err(e) if t3::retryable(&e) && tries < 2 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_secs(3 * tries));
+            }
+            r => break r?,
         }
     }
 
     tell(app, alias, "install-setup", "");
-    let o = remote("sh -s", Some(&t3::place_script(&version, &archive)), 300)?;
-    let out = String::from_utf8_lossy(&o.stdout);
-    if out.contains("AGENTISLAND:BADSUM") {
-        return Err("the copy on the VPS does not match the release".into());
-    }
-    if !out.contains("AGENTISLAND:PLACED") {
+    let o = remote("sh -s", Some(&setup), 300)?;
+    if o.stdout.is_empty() && !o.ok() {
         return Err(format!("t3 setup: {}", o.error_line()));
     }
-    let o = remote(&format!("T3CODE_VERSION={version} sh -s"), Some(&script), 120)?;
-    if !o.ok() {
-        return Err(format!("t3 setup: {}", o.error_line()));
-    }
-    let o = remote("\"$HOME/.local/bin/t3\" --version", None, 30)?;
-    if !String::from_utf8_lossy(&o.stdout).contains(&version) {
-        return Err(format!("t3 setup: {}", o.error_line()));
-    }
+    t3::parse_place(&String::from_utf8_lossy(&o.stdout), &version)?;
     tell(app, alias, "installed", &version);
     Ok(())
+}
+
+/// Sends `file` to the VPS's upload folder through `ssh … cat > …`, telling the picker the
+/// percentage as the bytes go out (scp says nothing without a terminal).
+fn upload(app: &AppHandle, alias: &str, config: &std::path::Path, file: &std::path::Path, archive: &str) -> Result<(), String> {
+    use std::io::Write;
+    let total = std::fs::metadata(file).map_err(|e| e.to_string())?.len().max(1);
+    let mut cmd = Command::new(shell::ssh_exe());
+    cmd.args(shell::ssh_args(config, alias, &t3::upload_cmd(archive))).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("cannot start ssh: {e}"))?;
+    bind_to_app(&child);
+    let mut err_pipe = child.stderr.take();
+    let stderr = std::thread::spawn(move || {
+        let mut s = String::new();
+        if let Some(e) = err_pipe.as_mut() {
+            let _ = e.read_to_string(&mut s);
+        }
+        s
+    });
+    let mut input = child.stdin.take().ok_or("ssh has no input")?;
+    let mut src = std::fs::File::open(file).map_err(|e| e.to_string())?;
+    let mut buf = vec![0u8; 1 << 18];
+    let (mut sent, mut shown) = (0u64, Instant::now());
+    let mut broke = false;
+    loop {
+        let n = src.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        // A write fails when ssh has gone (refused, dropped): its stderr says why
+        if input.write_all(&buf[..n]).is_err() {
+            broke = true;
+            break;
+        }
+        sent += n as u64;
+        if shown.elapsed() > Duration::from_millis(700) {
+            shown = Instant::now();
+            tell(app, alias, "install-upload", &format!("{}%", sent * 100 / total));
+        }
+    }
+    drop(input); // EOF: the remote cat finishes and ssh exits
+    let status = child.wait().map_err(|e| e.to_string())?;
+    let err = stderr.join().unwrap_or_default();
+    if broke || !status.success() {
+        return Err(err.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or("the upload ended early").to_string());
+    }
+    Ok(())
+}
+
+/// Runs an ssh/scp call again (after 3 s, then 6 s) when the VPS closed the door before it ran.
+fn with_retry(mut f: impl FnMut() -> Result<shell::Output, String>) -> Result<shell::Output, String> {
+    let mut last = Err("no attempt".to_string());
+    for pause in [0u64, 3, 6] {
+        if pause > 0 {
+            std::thread::sleep(Duration::from_secs(pause));
+        }
+        last = f();
+        let again = match &last {
+            Ok(o) => !o.ok() && t3::retryable(&o.stderr),
+            Err(e) => t3::retryable(e),
+        };
+        if !again {
+            break;
+        }
+    }
+    last
 }
 
 /// SHA-256 of a file as lowercase hex, or None when it cannot be read.
@@ -451,7 +508,10 @@ fn download(app: &AppHandle, alias: &str, http: &ureq::Agent, url: &str, dest: &
         got += n as u64;
         if shown.elapsed() > Duration::from_millis(700) {
             shown = Instant::now();
-            let msg = if total > 0 { format!("{}%", got * 100 / total) } else { format!("{} MB", got >> 20) };
+            let msg = match (got * 100).checked_div(total) {
+                Some(pct) => format!("{pct}%"),
+                None => format!("{} MB", got >> 20), // no Content-Length
+            };
             tell(app, alias, "install-download", &msg);
         }
     }
