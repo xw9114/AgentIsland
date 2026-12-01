@@ -16,7 +16,8 @@ on:
 
 jobs:
   build:
-    if: github.repository == 'vinzdg/codenotch'
+    # [agentisland] also on this fork: it is the platform AgentIsland ships
+    if: github.repository == 'vinzdg/codenotch' || github.repository == 'xw9114/AgentIsland'
     name: Build and test
     runs-on: windows-latest
     defaults:
@@ -24,50 +25,6 @@ jobs:
         working-directory: windows
     steps:
       - uses: actions/checkout@v7
-
-      # First, and quick: cargo never reads the pages, so a syntax error in
-      # their script stays green through the build and ships as an empty
-      # window. Node is already on the runner.
-      - name: Check the UI pages parse
-        run: node scripts/check-ui-scripts.mjs
-
-      - name: Test update controls
-        run: node scripts/test-update-ui.cjs
-
-      - name: Test light surface theme
-        run: node --test test-light-surface.cjs
-
-      - name: Test the carried notch's spring and border
-        run: node --test test-carry.cjs
-
-      - name: Test Claude sign-in controls
-        run: node scripts/test-claude-auth-ui.cjs
-
-      - name: Test Claude quota freshness
-        run: node scripts/test-claude-quota-freshness.cjs
-      - name: Test account and taskbar controls
-        run: node --test test-accounts-taskbar.cjs
-
-      - name: Test Korean card localization
-        run: node --test scripts/test-ko-i18n.cjs
-
-      - name: Test Spanish card localization
-        run: node --test scripts/test-es-i18n.cjs
-
-      - name: Test notch percentage text
-        run: node scripts/test-notch-pct.cjs
-
-      - name: Test usage pace deficit
-        run: node --test test-deficit.cjs
-
-      - name: Test Qoder usage parsing
-        run: node test-qoder-usage.cjs
-
-      - name: Test Linux notch hover and contour
-        run: node --test scripts/test-linux-notch.cjs
-
-      - name: Test AgentIsland island, relay and console UI
-        run: node --test test-agentisland-island.cjs test-agentisland-relay.cjs test-agentisland-console.cjs test-agentisland-t3panel.cjs
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -81,16 +38,11 @@ jobs:
       - name: Build
         run: cargo build --locked
 
-      - name: Test
-        run: cargo test --locked
-
-      - name: Test Codex headline selection
-        run: node --test test-codex-headline.cjs
-
-      # Reported rather than enforced: the crate already carries warnings, and
-      # failing on them would hold every change hostage to that cleanup.
-      - name: Clippy
-        run: cargo clippy --all-targets --locked
+      # [agentisland] Every Node test, the ui-dist rebuild, cargo test and the
+      # src/dc clippy gate, in one script that runs the same way locally.
+      - name: Verify
+        shell: pwsh
+        run: ./scripts/verify.ps1
 
   # The same crate builds on Linux, where the Win32 paths compile out. Kept to a
   # build and the tests: there is no runner with a desktop to show a notch on.
