@@ -96,7 +96,7 @@ test('upstream pages stay untouched; the build injects our files', () => {
   const html = readFileSync(join(__dirname, 'codenotch/ui/notch.html'), 'utf8');
   assert.ok(!html.includes('agentisland/'), 'ui/notch.html is byte-identical to upstream');
   const rebrand = readFileSync(join(__dirname, 'codenotch/build/rebrand.rs'), 'utf8');
-  for (const f of ['agentisland/island.js', 'agentisland/island.css', 'agentisland/settings-ext.js']) {
+  for (const f of ['agentisland/island.js', 'agentisland/island.css', 'agentisland/settings-ext.js', 'agentisland/settings-relay.js', 'agentisland/settings-vps.js']) {
     assert.ok(rebrand.includes(f), `build/rebrand.rs injects ${f}`);
   }
 });
@@ -104,7 +104,7 @@ test('upstream pages stay untouched; the build injects our files', () => {
 test('the upstream globals island.js wraps are still there', () => {
   const html = readFileSync(join(__dirname, 'codenotch/ui/notch.html'), 'utf8');
   // Re-assignable from a later classic script: top-level function declarations
-  for (const fn of ['renderCard', 'hideCard', 'showCard', 'foldAllowed', 'paintPillContour', 'placeCard', 'reportHot', 'unfold', 'scheduleFold', 'esc']) {
+  for (const fn of ['renderRing', 'providers', 'renderCard', 'hideCard', 'showCard', 'foldAllowed', 'paintPillContour', 'placeCard', 'reportHot', 'unfold', 'scheduleFold', 'esc']) {
     assert.ok(html.includes(`\nfunction ${fn}(`), `${fn} is a top-level function declaration upstream`);
   }
   for (const v of ['card', 'stateSnap', 'pillContour', 'contourStroke']) {
@@ -143,4 +143,11 @@ test('the badge sits on the first ring of that AI', () => {
   assert.equal(I.badgeCellFor([{ id: 'claude@home', base: 'claude' }], 'claude'), 'claude@home', 'whatever the first Claude account is called');
   assert.equal(I.badgeCellFor(list, 'gemini'), null, 'no ring, no badge');
   assert.equal(I.badgeCellFor(null, 'claude'), null);
+});
+
+test('a provider named __proto__ cannot pollute Object.prototype', () => {
+  const out = I.ringBadges({ sessions: [{ provider: '__proto__', unread: true }, { provider: 'constructor', unread: true }] });
+  assert.equal(({}).unread, undefined);
+  assert.equal(Object.prototype.hasOwnProperty.call(out, '__proto__'), false);
+  assert.equal(out.constructor, '1');
 });

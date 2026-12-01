@@ -60,7 +60,7 @@ pub const INJECTIONS: &[(&str, &str)] = &[
     ),
     (
         "settings.html",
-        "<!-- [agentisland] approval, timeout, colours and hooks status in General; relays -->\n<script src=\"agentisland/settings-ext.js\"></script><script src=\"agentisland/settings-relay.js\"></script>\n",
+        "<!-- [agentisland] approval, timeout, colours and hooks status in General; relays; VPS console -->\n<script src=\"agentisland/settings-ext.js\"></script><script src=\"agentisland/settings-relay.js\"></script><script src=\"agentisland/settings-vps.js\"></script>\n",
     ),
 ];
 

@@ -66,6 +66,9 @@ jobs:
       - name: Test Linux notch hover and contour
         run: node --test scripts/test-linux-notch.cjs
 
+      - name: Test AgentIsland island, relay and console UI
+        run: node --test test-agentisland-island.cjs test-agentisland-relay.cjs test-agentisland-console.cjs
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy

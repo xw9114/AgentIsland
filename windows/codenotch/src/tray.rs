@@ -72,6 +72,8 @@ fn build_menu_from(app: &AppHandle, lang: &str, lines: &[(String, String, bool)]
     }
     let refresh = MenuItemBuilder::with_id("refresh", tr(&lang, "refresh_all")).build(app)?;
     let settings = MenuItemBuilder::with_id("settings", tr(&lang, "settings")).build(app)?;
+    // [agentisland] VPS files and agent chats
+    let console = MenuItemBuilder::with_id("console", if lang.starts_with("zh") { "VPS 与 AI 控制台…" } else { "VPS & AI console…" }).build(app)?;
     let quit = MenuItemBuilder::with_id("quit", tr(&lang, "quit_app")).build(app)?;
     let mut menu = MenuBuilder::new(app);
     for item in &items {
@@ -79,6 +81,7 @@ fn build_menu_from(app: &AppHandle, lang: &str, lines: &[(String, String, bool)]
     }
     menu.separator()
         .item(&refresh)
+        .item(&console)
         .item(&settings)
         .separator()
         .item(&quit)
@@ -164,6 +167,9 @@ fn handle(app: &AppHandle, id: &str) {
     match id {
         "refresh" => crate::refresh_all(app),
         "settings" => crate::settings_window::open(app),
+        "console" => {
+            let _ = crate::dc::vps_commands::dc_open_console(app.clone());
+        }
         "quit" => app.exit(0),
         _ => {}
     }

@@ -200,6 +200,9 @@ pub struct Config {
     /// Relays whose balance or account pool gets a ring (keys live in the Credential Manager).
     #[serde(default)]
     pub relays: Vec<crate::dc::relay::RelayConfig>,
+    /// The VPS folder (an OpenSSH config plus keys); none = ~/.ssh.
+    #[serde(default)]
+    pub vps_dir: Option<String>,
 }
 
 fn default_taskbar_mode() -> String { "off".into() }
@@ -465,6 +468,7 @@ impl Default for Config {
             approval_timeout_secs: crate::dc::settings::default_approval_timeout_secs(),
             island_colors: Default::default(),
             relays: Vec::new(),
+            vps_dir: None,
         }
     }
 }

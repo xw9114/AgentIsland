@@ -94,3 +94,4 @@ body.folded.ai-approval #rest{animation:ai-pulse 1.2s ease-in-out infinite}
 .ringwrap .ai-ring-badge{position:absolute;top:-4px;right:-6px;z-index:3;min-width:15px;height:15px;padding:0 3px;box-sizing:border-box;
   border-radius:8px;background:var(--ai-error);color:#fff;font:700 9.5px/15px -apple-system,"Segoe UI",sans-serif;text-align:center;
   pointer-events:none;box-shadow:0 0 0 1.5px var(--pill)}
+.ringwrap .ai-ring-badge.alert{font-weight:800}

@@ -116,7 +116,8 @@
    * finished turns. A ring gets the count of its unread sessions, or "!" when one ended on an error.
    */
   function ringBadges(state) {
-    const per = {};
+    // No prototype: a session's provider is data, and `__proto__` must stay just a name
+    const per = Object.create(null);
     for (const s of (state && Array.isArray(state.sessions)) ? state.sessions : []) {
       const p = String(s.provider || 'claude');
       const e = per[p] || (per[p] = { unread: 0, error: false });
@@ -125,6 +126,7 @@
     }
     const out = {};
     for (const p in per) {
+      if (p === '__proto__') continue;
       const text = badgeText(per[p].unread, per[p].error ? 'error' : 'idle');
       if (text) out[p] = text;
     }
@@ -193,7 +195,7 @@
     const s = (typeof stateSnap !== 'undefined' && stateSnap) || snap;
     const want = ringBadges(s);
     const list = providers();
-    const targets = {};
+    const targets = Object.create(null);
     for (const base in want) {
       const id = badgeCellFor(list, base);
       if (id) targets[id] = want[base];
@@ -210,13 +212,18 @@
     });
   }
 
+  // A cosmetic extra: whatever goes wrong here must not stop the approval UI around it
+  function safePaintRingBadges() {
+    try { paintRingBadges(); } catch (e) { console.warn('[agentisland] ring badges', e); }
+  }
+
   function applyState() {
     const island = islandState(snap);
     document.body.dataset.island = island;
     document.body.classList.toggle('ai-approval', hasApprovals() || island === 'attention');
     syncSnake();
     placeBadge();
-    paintRingBadges();
+    safePaintRingBadges();
   }
 
   function applyColors(colors) {
@@ -299,7 +306,7 @@
   const origRenderRing = renderRing;
   renderRing = function () {
     origRenderRing.apply(this, arguments);
-    paintRingBadges();
+    safePaintRingBadges();
   };
 
   const origRenderCard = renderCard;

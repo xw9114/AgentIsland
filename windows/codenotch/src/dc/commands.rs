@@ -58,6 +58,21 @@ pub fn dc_approval_reason_window(app: AppHandle, id: String) -> Result<(), Strin
         return Err("invalid approval id".into());
     }
     *REASON_TARGET.lock().unwrap() = id;
+    // Built on a later turn of the event loop, as settings_window::open does: a window built inside
+    // a synchronous command (these run on the main thread) can deadlock WebView2 and come up blank.
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let app = handle.clone();
+        let _ = handle.run_on_main_thread(move || {
+            if let Err(e) = open_reason_window_now(&app) {
+                crate::applog(&format!("reason window: {e}"));
+            }
+        });
+    });
+    Ok(())
+}
+
+fn open_reason_window_now(app: &AppHandle) -> Result<(), String> {
     if let Some(w) = app.get_webview_window(REASON_WINDOW) {
         let _ = w.eval("location.reload()");
         let _ = w.show();
@@ -65,7 +80,7 @@ pub fn dc_approval_reason_window(app: AppHandle, id: String) -> Result<(), Strin
         return Ok(());
     }
     let url = tauri::WebviewUrl::App("agentisland/reason.html".into());
-    tauri::WebviewWindowBuilder::new(&app, REASON_WINDOW, url)
+    tauri::WebviewWindowBuilder::new(app, REASON_WINDOW, url)
         .title(agentisland_brand::APP_NAME)
         .inner_size(380.0, 220.0)
         .resizable(false)

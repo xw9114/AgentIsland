@@ -1,0 +1,13 @@
+{
+  "identifier": "agentisland-console",
+  "description": "[agentisland] The console window: VPS folders, file panes (with files dropped from Explorer), transfers and agent chats",
+  "windows": [
+    "agentisland-console"
+  ],
+  "permissions": [
+    "core:default",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:webview:default"
+  ]
+}

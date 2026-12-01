@@ -2404,7 +2404,30 @@ fn main() {
             dc::commands::dc_relay_delete,
             dc::commands::dc_relay_refresh,
             dc::commands::dc_relay_rings,
-            dc::commands::dc_relay_test
+            dc::commands::dc_relay_test,
+            dc::vps_commands::dc_open_console,
+            dc::vps_commands::dc_vps_folder,
+            dc::vps_commands::dc_vps_set_folder,
+            dc::vps_commands::dc_vps_open_folder,
+            dc::vps_commands::dc_vps_list,
+            dc::vps_commands::dc_vps_add,
+            dc::vps_commands::dc_vps_probe,
+            dc::vps_commands::dc_vps_ls,
+            dc::vps_commands::dc_transfer_start,
+            dc::vps_commands::dc_transfer_list,
+            dc::vps_commands::dc_transfer_cancel,
+            dc::vps_commands::dc_chat_start,
+            dc::vps_commands::dc_chat_send,
+            dc::vps_commands::dc_chat_stop,
+            dc::vps_commands::dc_chat_close,
+            dc::vps_commands::dc_chat_roles,
+            dc::vps_commands::dc_chat_list,
+            dc::vps_commands::dc_chat_events,
+            dc::vps_commands::dc_vps_terminal,
+            dc::vps_commands::dc_fs_mkdir,
+            dc::vps_commands::dc_fs_rename,
+            dc::vps_commands::dc_fs_remove,
+            dc::vps_commands::dc_fs_read
         ])
         .setup(move |app| {
             let handle = app.handle().clone();

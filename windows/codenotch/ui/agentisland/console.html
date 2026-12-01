@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>AgentIsland 控制台</title>
+<!-- [agentisland] VPS folder · two file panes (drag to transfer) · agent chats in the open folder.
+     Layout follows vibe-kanban / claudecodeui: files on the left, the conversation on the right,
+     tool calls folded to one line, each agent its own colour. -->
+<style>
+  :root{color-scheme:light dark;--bg:#151517;--panel:#1d1d20;--panel2:#242428;--fg:#ececf1;--dim:#9a9aa3;--line:#2f2f35;--acc:#0A84FF;--ok:#30D158;--bad:#FF453A;--warn:#FFB340;--sel:rgba(10,132,255,.22)}
+  @media (prefers-color-scheme:light){:root{--bg:#f4f4f6;--panel:#fff;--panel2:#f0f0f3;--fg:#1c1c1e;--dim:#6b6b73;--line:#e0e0e6;--sel:rgba(10,132,255,.14)}}
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:13px -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;overflow:hidden}
+  button,select,input,textarea{font:inherit;color:inherit}
+  button{cursor:pointer}
+  .btn{padding:5px 11px;border-radius:7px;border:1px solid var(--line);background:var(--panel2)}
+  .btn:hover{border-color:var(--acc)}
+  .btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+  .mini{padding:1px 8px;border-radius:6px;border:1px solid var(--line);background:transparent;font-size:11px}
+  .empty{padding:14px;color:var(--dim);line-height:1.6}
+  .bad{color:var(--bad)}
+  #app{display:grid;grid-template-columns:230px minmax(420px,1fr) minmax(380px,40%);height:100%}
+
+  /* VPS list */
+  #side{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+  #side h2{margin:0;padding:14px 14px 6px;font-size:12px;letter-spacing:.04em;color:var(--dim);display:flex;align-items:center;gap:6px}
+  #side h2 .sp{flex:1}
+  #folder{padding:0 14px 10px;border-bottom:1px solid var(--line)}
+  #folder-path{font:11px ui-monospace,Consolas,monospace;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:6px}
+  #folder .acts{display:flex;gap:6px}
+  #hosts{flex:1;overflow:auto;padding:6px}
+  .host{display:flex;gap:9px;width:100%;text-align:left;padding:8px;border:0;border-radius:8px;background:transparent;align-items:flex-start}
+  .host:hover{background:var(--panel2)}
+  .host .dot{width:8px;height:8px;border-radius:50%;background:var(--line);margin-top:5px;flex:none}
+  .host .dot.ok{background:var(--ok)} .host .dot.bad{background:var(--bad)}
+  .host .txt{display:flex;flex-direction:column;min-width:0}
+  .host .name{font-weight:600}
+  .host .sub{font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .host .agents{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
+  .chip{font-size:10px;padding:0 6px;border-radius:9px;background:var(--panel2);border:1px solid var(--line)}
+  .chip.bad{color:var(--bad);border-color:var(--bad)}
+  #side .foot{padding:10px;border-top:1px solid var(--line)}
+  #side .foot .btn{width:100%}
+
+  /* panes */
+  #mid{display:flex;flex-direction:column;min-width:0;min-height:0}
+  #panes{flex:1;display:grid;grid-template-rows:1fr 1fr;gap:1px;background:var(--line);min-height:0}
+  .pane{display:flex;flex-direction:column;background:var(--bg);min-height:0;outline:2px solid transparent;outline-offset:-2px}
+  .pane.focus .bar{background:var(--panel2)}
+  .pane.drop{outline-color:var(--acc)}
+  .bar{display:flex;align-items:center;gap:6px;padding:6px 8px;background:var(--panel);border-bottom:1px solid var(--line)}
+  .bar select{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:2px 4px;max-width:150px}
+  .crumbs{flex:1;display:flex;align-items:center;overflow:hidden;white-space:nowrap;font:12px ui-monospace,Consolas,monospace}
+  .crumb{border:0;background:transparent;padding:2px 3px;border-radius:4px}
+  .crumb:hover{background:var(--sel)}
+  .sep{color:var(--dim)}
+  .rows{flex:1;overflow:auto;user-select:none}
+  .row{display:grid;grid-template-columns:22px 1fr 80px 150px;gap:6px;align-items:center;padding:3px 10px;border-bottom:1px solid transparent;cursor:default}
+  .row:hover{background:var(--panel2)}
+  .row.sel{background:var(--sel)}
+  .row.drop{outline:1px dashed var(--acc);outline-offset:-1px}
+  .row .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row .sz,.row .tm{font-size:11px;color:var(--dim);text-align:right;white-space:nowrap}
+  .ghost{position:fixed;z-index:50;pointer-events:none;padding:4px 10px;border-radius:7px;background:var(--acc);color:#fff;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+  #jobs-wrap{max-height:150px;overflow:auto;border-top:1px solid var(--line);background:var(--panel)}
+  #jobs-wrap h3{margin:0;padding:6px 10px 2px;font-size:11px;color:var(--dim)}
+  .job{display:flex;gap:8px;align-items:center;padding:3px 10px;font-size:11px}
+  .job .st{flex:none;width:52px}
+  .job.running .st{color:var(--warn)} .job.done .st{color:var(--ok)} .job.failed .st,.job .err{color:var(--bad)} .job.cancelled .st{color:var(--dim)}
+  .job .path{flex:1;font-family:ui-monospace,Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  /* chat */
+  #chat{display:flex;flex-direction:column;border-left:1px solid var(--line);background:var(--panel);min-width:0;min-height:0}
+  #chat-top{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
+  #chat-top h2{margin:0;font-size:13px;flex:1}
+  #chat-head{display:flex;gap:8px;align-items:center;padding:6px 12px;border-bottom:1px solid var(--line);font-size:12px}
+  #chat-title{flex:1;font-family:ui-monospace,Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #chat-mode{padding:0 8px;border-radius:9px;background:var(--panel2);border:1px solid var(--line)}
+  #setup{padding:12px;overflow:auto;max-height:55%;border-bottom:1px solid var(--line)}
+  #setup .ws{font:12px ui-monospace,Consolas,monospace;padding:6px 8px;background:var(--panel2);border-radius:7px;word-break:break-all}
+  #setup .wsfiles{font-size:11px;color:var(--dim);margin-top:4px;word-break:break-all}
+  #setup .lbl{font-size:11px;color:var(--dim);margin:12px 0 6px}
+  #setup code.install{display:block;margin:4px 0;padding:4px 8px;border-radius:6px;background:var(--panel2);font:11px ui-monospace,Consolas,monospace;user-select:all}
+  .picks{display:flex;flex-wrap:wrap;gap:6px}
+  .pick{padding:5px 12px;border-radius:16px;border:1px solid var(--line);background:transparent}
+  .pick.on{border-color:var(--acc);background:var(--sel)}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .seg button{border:0;background:transparent;padding:5px 14px}
+  .seg button.on{background:var(--acc);color:#fff}
+  .role{display:flex;align-items:center;gap:8px;margin-top:8px}
+  .role .who{width:110px;font-size:12px;color:var(--dim);flex:none}
+  .role input,.role select{flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:3px 6px}
+  #log{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+  .msg{border-radius:10px;padding:8px 10px;line-height:1.55;max-width:100%}
+  .msg.user{align-self:flex-end;background:var(--acc);color:#fff;white-space:pre-wrap;max-width:88%}
+  .msg.turn{background:var(--bg);border:1px solid var(--line);border-left:3px solid var(--c)}
+  .msg .head{display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:4px}
+  .msg .head .dot{width:8px;height:8px;border-radius:50%;background:var(--c)}
+  .msg .head .who{font-weight:600}
+  .msg .head .stage{font-size:11px;padding:0 6px;border-radius:9px;border:1px solid var(--c);color:var(--c)}
+  .msg .head .state{margin-left:auto;font-size:11px;color:var(--dim)}
+  .msg .text{white-space:pre-wrap;word-break:break-word}
+  .msg .text.err{color:var(--bad)}
+  .tool{margin:4px 0;font-size:12px;color:var(--dim)}
+  .tool summary{cursor:pointer;font-family:ui-monospace,Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tool.bad summary{color:var(--bad)}
+  .tool pre{margin:4px 0 0;max-height:200px;overflow:auto;padding:6px;border-radius:6px;background:var(--panel2);white-space:pre-wrap;font-size:11px}
+  .meta{font-size:11px;color:var(--dim);margin-top:4px;text-align:right}
+  .end{align-self:center;font-size:11px;padding:2px 10px;border-radius:9px;border:1px solid var(--line)}
+  .end.ok{color:var(--ok)} .end.bad{color:var(--bad)}
+  #composer{padding:10px;border-top:1px solid var(--line);display:flex;gap:8px;align-items:flex-end}
+  #msg{flex:1;min-height:60px;max-height:200px;resize:vertical;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg)}
+  #composer .col{display:flex;flex-direction:column;gap:6px}
+
+  dialog{border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--fg);width:520px;padding:18px}
+  dialog::backdrop{background:rgba(0,0,0,.45)}
+  dialog h3{margin:0 0 12px}
+  dialog label{display:block;font-size:12px;color:var(--dim);margin:8px 0 3px}
+  dialog input,dialog select{width:100%;padding:6px 8px;border-radius:7px;border:1px solid var(--line);background:var(--bg)}
+  dialog .two{display:grid;grid-template-columns:1fr 100px;gap:10px}
+  dialog .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+  dialog pre{white-space:pre-wrap;word-break:break-all;padding:8px;border-radius:7px;background:var(--bg);font:11px ui-monospace,Consolas,monospace;max-height:140px;overflow:auto;margin:4px 0}
+  dialog .note{font-size:12px;color:var(--dim);line-height:1.6}
+  #add-err{color:var(--bad);font-size:12px;min-height:16px;margin-top:6px}
+  #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);padding:8px 16px;border-radius:9px;background:#333;color:#fff;opacity:0;transition:opacity .2s;pointer-events:none;z-index:60;max-width:70%}
+  #toast.show{opacity:1} #toast.bad{background:var(--bad)}
+
+  /* ---- polish ---- */
+  .btn:disabled,.btn:disabled:hover{opacity:.45;cursor:not-allowed;border-color:var(--line)}
+  .btn.pri:disabled{background:var(--acc);border-color:var(--acc)}
+  button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,.rows:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+  #msg:focus{border-color:var(--acc)}
+  ::-webkit-scrollbar{width:10px;height:10px}
+  ::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--dim) 35%,transparent);border-radius:6px;border:2px solid transparent;background-clip:padding-box}
+  ::-webkit-scrollbar-thumb:hover{background-color:color-mix(in srgb,var(--dim) 60%,transparent)}
+  ::-webkit-scrollbar-track{background:transparent}
+  .host.cur{background:var(--sel)}
+  .pane .bar .kind{font-size:10px;padding:1px 6px;border-radius:9px;background:var(--panel2);border:1px solid var(--line);color:var(--dim);flex:none}
+  .pane .bar .kind.vps{color:var(--acc);border-color:color-mix(in srgb,var(--acc) 45%,transparent)}
+  .rows:focus{outline:none}
+  .row .nm{display:flex;align-items:center;gap:6px}
+  .row.link .nm{font-style:italic}
+  .row.dir .nm{font-weight:500}
+  .msg.turn{position:relative}
+  .msg .head .av{width:20px;height:20px;border-radius:6px;background:var(--c);color:#fff;font:700 11px/20px -apple-system,"Segoe UI",sans-serif;text-align:center;flex:none}
+  .msg .head .state.run{color:var(--c);animation:pulse 1.4s ease-in-out infinite}
+  .msg .head .state.ok{color:var(--ok)} .msg .head .state.bad{color:var(--bad)}
+  .msg.turn.running{box-shadow:0 0 0 1px color-mix(in srgb,var(--c) 35%,transparent)}
+  @keyframes pulse{0%,100%{opacity:.35}50%{opacity:1}}
+  .typing{display:inline-flex;gap:3px;padding:4px 0}
+  .typing i{width:5px;height:5px;border-radius:50%;background:var(--c);animation:pulse 1.2s infinite}
+  .typing i:nth-child(2){animation-delay:.2s} .typing i:nth-child(3){animation-delay:.4s}
+  .md p{margin:.35em 0}
+  .md p:first-child{margin-top:0} .md p:last-child{margin-bottom:0}
+  .md h3,.md h4,.md h5,.md h6{margin:.6em 0 .3em;font-size:13px}
+  .md h3{font-size:14px}
+  .md ul,.md ol{margin:.3em 0;padding-left:1.4em}
+  .md li{margin:.1em 0}
+  .md code{font:12px ui-monospace,Consolas,monospace;padding:1px 5px;border-radius:5px;background:var(--panel2);border:1px solid var(--line)}
+  .md pre.code{position:relative;margin:.5em 0;padding:10px 12px;border-radius:8px;background:#0d0d10;color:#e6e6eb;overflow:auto;max-height:360px;white-space:pre}
+  .md pre.code code{background:none;border:0;padding:0;color:inherit}
+  .md pre.code[data-lang]::before{content:attr(data-lang);position:absolute;top:4px;right:8px;font-size:10px;color:#8a8a93;text-transform:lowercase}
+  .md blockquote{margin:.4em 0;padding:2px 10px;border-left:3px solid var(--line);color:var(--dim)}
+  .md hr{border:0;border-top:1px solid var(--line);margin:.6em 0}
+  .md b{font-weight:650}
+  .msg.user{box-shadow:0 2px 8px color-mix(in srgb,var(--acc) 30%,transparent)}
+  .hint{margin:auto;max-width:340px;text-align:center;color:var(--dim);line-height:1.7;padding:20px}
+  .hint .big{font-size:28px;margin-bottom:6px}
+  .hint h4{margin:0 0 6px;color:var(--fg);font-size:14px}
+  .hint .modes{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;text-align:left}
+  .hint .modes div{border:1px solid var(--line);border-radius:9px;padding:8px 10px;font-size:12px;background:var(--bg)}
+  .hint .modes b{display:block;color:var(--fg);margin-bottom:2px}
+  .seg-tip{font-size:11px;color:var(--dim);margin-top:6px}
+  .pick{display:inline-flex;align-items:center;gap:6px}
+  .pick .sw{width:9px;height:9px;border-radius:50%;background:var(--c, var(--line))}
+  .pick .n{font-size:10px;font-weight:700;min-width:15px;height:15px;line-height:15px;border-radius:8px;background:var(--acc);color:#fff;text-align:center}
+  #app{grid-template-columns:230px minmax(420px,1fr) 6px var(--chat-w,40%)}
+  #split{cursor:col-resize;background:transparent;position:relative}
+  #split::after{content:"";position:absolute;inset:0 2px;background:var(--line);transition:background .15s}
+  #split:hover::after,#split.drag::after{background:var(--acc)}
+  #chat{border-left:0}
+  .kbd{font:10px ui-monospace,Consolas,monospace;padding:0 4px;border:1px solid var(--line);border-radius:4px;color:var(--dim)}
+  #composer .hintline{font-size:10px;color:var(--dim);text-align:right}
+  .host{cursor:pointer;position:relative}
+  .host .term{position:absolute;right:8px;top:8px;opacity:0;padding:1px 6px;border-radius:6px;border:1px solid var(--line);background:var(--panel);font:600 10px ui-monospace,Consolas,monospace;color:var(--dim);transition:opacity .12s}
+  .host:hover .term,.host:focus-within .term{opacity:1}
+  .host .term:hover{color:var(--acc);border-color:var(--acc)}
+  .acts-row{display:flex;gap:8px;margin-top:10px}
+  #jobs-wrap h3{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:var(--panel)}
+  .job .el{flex:none;font-variant-numeric:tabular-nums;color:var(--dim)}
+  .job .err{max-width:40%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pick .plus{font-weight:700;color:var(--acc)}
+  .pick:hover:not(:disabled){border-color:var(--acc);background:var(--sel)}
+  .pick:disabled{opacity:.4;cursor:not-allowed}
+  .members{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+  .member{display:inline-flex;align-items:center;gap:6px;padding:3px 4px 3px 4px;border-radius:16px;border:1px solid var(--c);background:color-mix(in srgb,var(--c) 12%,transparent);font-size:12px}
+  .member .n{min-width:18px;height:18px;line-height:18px;border-radius:9px;background:var(--c);color:#fff;text-align:center;font-size:10px;font-weight:700}
+  .member .x{border:0;background:transparent;color:var(--dim);font-size:14px;line-height:1;padding:0 4px;border-radius:8px}
+  .member .x:hover{color:var(--bad)}
+  .members .arrow{color:var(--dim);font-size:12px}
+  .role .who{border-left:3px solid var(--c,transparent);padding-left:6px}
+  #ask-err{color:var(--bad);font-size:12px;min-height:4px}
+  #preview{width:min(900px,90vw);height:min(640px,85vh);padding:0;display:none;flex-direction:column}
+  #preview[open]{display:flex}
+  .pv-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 16px 10px;border-bottom:1px solid var(--line)}
+  .pv-head h3{margin:0 0 2px;font-size:14px;word-break:break-all}
+  #preview-sub{font:11px ui-monospace,Consolas,monospace;color:var(--dim);word-break:break-all}
+  #preview #preview-body{max-height:none;border-radius:0;word-break:normal}
+  #preview-body{flex:1;margin:0;padding:12px 16px;overflow:auto;font:12px/1.55 ui-monospace,Consolas,monospace;white-space:pre;tab-size:4;background:var(--bg)}
+  #preview-body.note{white-space:normal;font-family:inherit;color:var(--dim)}
+  #preview-body.bad{color:var(--bad)}
+  #menu{position:fixed;z-index:70;min-width:180px;padding:4px;border-radius:9px;border:1px solid var(--line);background:var(--panel);box-shadow:0 8px 28px rgba(0,0,0,.28)}
+  #menu .mi{display:block;width:100%;text-align:left;padding:6px 10px;border:0;border-radius:6px;background:transparent;font-size:12.5px;white-space:pre}
+  #menu .mi:hover{background:var(--sel)}
+  #menu .mi.danger{color:var(--bad)}
+  #menu .mi.danger.armed{background:var(--bad);color:#fff;font-weight:600}
+  #menu .msep{height:1px;background:var(--line);margin:4px 2px}
+  #chat-cost{font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <h2>VPS 文件夹<span class="sp"></span><button class="mini" id="reload" title="重新读取 config">刷新</button></h2>
+    <div id="folder">
+      <div id="folder-path"></div>
+      <div class="acts"><button class="mini" id="open-folder">打开</button><button class="mini" id="change-folder">更换…</button></div>
+    </div>
+    <div id="hosts"></div>
+    <div class="foot"><button class="btn pri" id="add-btn">＋ 添加 VPS</button></div>
+  </aside>
+
+  <section id="mid">
+    <div id="panes">
+      <div class="pane" id="pane0" data-pane="0">
+        <div class="bar"><select class="loc"></select><button class="mini up" title="上一级">↑</button><div class="crumbs"></div><button class="mini refresh" title="刷新">⟳</button></div>
+        <div class="rows"></div>
+      </div>
+      <div class="pane" id="pane1" data-pane="1">
+        <div class="bar"><select class="loc"></select><button class="mini up" title="上一级">↑</button><div class="crumbs"></div><button class="mini refresh" title="刷新">⟳</button></div>
+        <div class="rows"></div>
+      </div>
+    </div>
+    <div id="jobs-wrap" hidden><h3>传输<button class="mini" id="jobs-clear">清除已结束</button></h3><div id="jobs"></div></div>
+  </section>
+
+  <div id="split" title="拖动调整宽度"></div>
+  <section id="chat">
+    <div id="chat-top"><h2>AI 对话</h2><button class="mini" id="new-chat">新对话</button></div>
+    <div id="chat-head" hidden><span id="chat-title"></span><span id="chat-cost"></span><span id="chat-mode"></span><button class="mini" id="copy-chat" title="把对话复制为 Markdown">复制</button></div>
+    <div id="setup"></div>
+    <div id="log"></div>
+    <div id="composer">
+      <textarea id="msg" placeholder="说说要做什么… (Ctrl+Enter 发送)"></textarea>
+      <div class="col"><button class="btn" id="stop" hidden>停止</button><button class="btn pri" id="send">发送</button></div>
+    </div>
+  </section>
+</div>
+
+<dialog id="add">
+  <h3>添加 VPS</h3>
+  <form id="add-form">
+    <label for="add-alias">名称（ssh 别名）</label>
+    <input id="add-alias" required maxlength="40" placeholder="hk-dev" pattern="[A-Za-z0-9._\-]+">
+    <div class="two">
+      <div><label for="add-host">地址</label><input id="add-host" required placeholder="1.2.3.4 或 example.com"></div>
+      <div><label for="add-port">端口</label><input id="add-port" type="number" min="1" max="65535" value="22"></div>
+    </div>
+    <label for="add-user">用户</label>
+    <input id="add-user" placeholder="root">
+    <label for="add-key">密钥</label>
+    <select id="add-key"></select>
+    <p class="note">会在 VPS 文件夹里生成密钥（或使用已有的），并在 config 末尾追加这台主机；不会覆盖已有内容，改动前自动备份 config。</p>
+    <div id="add-err"></div>
+    <div class="acts"><button type="button" class="btn" id="add-close">取消</button><button type="submit" class="btn pri">添加</button></div>
+  </form>
+  <div id="add-result" hidden>
+    <p class="note">已添加。还差一步：把公钥放进 VPS 的 <code>~/.ssh/authorized_keys</code>。用密码登录 VPS 后执行下面这行即可：</p>
+    <pre id="add-cmd"></pre>
+    <div class="acts" style="margin-top:4px"><button class="mini" data-copy="#add-cmd">复制命令</button></div>
+    <label>公钥</label>
+    <pre id="add-pub"></pre>
+    <div class="acts" style="margin-top:4px"><button class="mini" data-copy="#add-pub">复制公钥</button></div>
+    <p class="note" id="add-backup"></p>
+    <div class="acts"><button class="btn pri" id="add-done">完成</button></div>
+  </div>
+</dialog>
+<dialog id="ask">
+  <form id="ask-form">
+    <h3 id="ask-title"></h3>
+    <p class="note" id="ask-note"></p>
+    <input id="ask-input" autocomplete="off" spellcheck="false">
+    <div id="ask-err"></div>
+    <div class="acts"><button type="button" class="btn" id="ask-cancel">取消</button><button type="submit" class="btn pri">确定</button></div>
+  </form>
+</dialog>
+<dialog id="preview">
+  <div class="pv-head"><div><h3 id="preview-title"></h3><div id="preview-sub"></div></div><form method="dialog"><button class="btn">关闭</button></form></div>
+  <pre id="preview-body"></pre>
+</dialog>
+<div id="menu" hidden></div>
+<div id="toast"></div>
+<script src="console.js"></script>
+</body>
+</html>
