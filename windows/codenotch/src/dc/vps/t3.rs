@@ -383,7 +383,9 @@ mod tests {
     /// command lines (skipped where there is no sh).
     #[test]
     fn the_script_finds_a_running_server_and_its_port() {
-        let Ok(sh) = which_sh() else { return };
+        if crate::dc::vps::shell::test_sh().is_none() {
+            return;
+        }
         let script = start_script(3773);
         let finder: String = script.lines().skip_while(|l| !l.starts_with("running()")).take_while(|l| *l != "}").collect::<Vec<_>>().join("\n") + "\n}\n";
         let cases = [
@@ -395,7 +397,7 @@ mod tests {
             let fake = format!(
                 "{finder}ss() {{ printf 'LISTEN 0 511 127.0.0.1:4000 0.0.0.0:* users:((\"node\",pid=42,fd=24))\\n'; }}\ncat() {{ printf '%s' '{cmdline}'; }}\nrunning\n"
             );
-            let out = sh_command(&sh).arg("-c").arg(&fake).output().unwrap();
+            let out = crate::dc::vps::shell::test_sh().unwrap().arg("-c").arg(&fake).output().unwrap();
             assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), want, "{cmdline}");
         }
     }
@@ -434,7 +436,9 @@ mod tests {
     /// unpacked where the installer looks, a tampered one is refused and leaves nothing behind.
     #[test]
     fn the_place_script_checks_then_unpacks() {
-        let Ok(sh) = which_sh() else { return };
+        if crate::dc::vps::shell::test_sh().is_none() {
+            return;
+        }
         let home = std::env::temp_dir().join(format!("agentisland-t3place-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         let up = home.join(UPLOAD_DIR);
@@ -443,7 +447,7 @@ mod tests {
         std::fs::create_dir_all(&up).unwrap();
         std::fs::write(pkg.join("t3"), "#!/bin/sh\necho t3 v9.9.9\n").unwrap();
         let run = |script: &str| {
-            sh_command(&sh).arg("-c").arg(script).env("HOME", sh_path(&home)).output().unwrap()
+            crate::dc::vps::shell::test_sh().unwrap().arg("-c").arg(script).env("HOME", sh_path(&home)).output().unwrap()
         };
         let a = "t3-9.9.9-linux-x64.tar.gz";
         let made = run(&format!("chmod +x \"$HOME/pkg/t3-9.9.9/t3\" && cd \"$HOME/pkg\" && tar -czf \"$HOME/{UPLOAD_DIR}/{a}\" t3-9.9.9 && cd \"$HOME/{UPLOAD_DIR}\" && sha256sum {a} > SHA256SUMS"));
@@ -511,27 +515,6 @@ mod tests {
         }
     }
 
-    fn which_sh() -> Result<std::path::PathBuf, ()> {
-        for p in [r"C:\Program Files\Git\usr\bin\sh.exe", r"D:\git\Git\usr\bin\sh.exe", "/bin/sh"] {
-            if std::path::Path::new(p).is_file() {
-                return Ok(p.into());
-            }
-        }
-        Err(())
-    }
-
-    /// `sh` with its own folder first on PATH. Git's sh.exe finds sed, tr, tar and sha256sum next
-    /// to itself only when Git Bash set up PATH; launched from PowerShell or a CI step they are
-    /// missing, and the scripts quietly print nothing.
-    fn sh_command(sh: &Path) -> std::process::Command {
-        let mut cmd = std::process::Command::new(sh);
-        if let Some(dir) = sh.parent() {
-            let rest = std::env::var_os("PATH").unwrap_or_default();
-            let path = std::env::join_paths(std::iter::once(dir.to_path_buf()).chain(std::env::split_paths(&rest))).unwrap();
-            cmd.env("PATH", path);
-        }
-        cmd
-    }
 
     #[test]
     fn pairing_links_are_read_and_checked() {

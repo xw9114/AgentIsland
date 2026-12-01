@@ -7,6 +7,7 @@ pub mod files;
 pub mod ops;
 pub mod runner;
 pub mod shell;
+pub mod snapshot;
 pub mod store;
 pub mod sshconfig;
 pub mod t3;

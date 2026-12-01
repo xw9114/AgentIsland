@@ -474,7 +474,87 @@
     return hosts.map((h, i) => [rank(h), i, h]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
   }
 
-  const api = { sortHosts, shortTime, timeAgo, mentionText, visibleEntries, typeAhead, matchHost, hostDot, reachTip, reachSummary, chatTotals, transcriptMarkdown, jobLandsIn, memberLabels, addressedTo, mentionMatches, withMention, memberStates, elapsedText, zhError, escHtml, renderMarkdown, formatSize, joinPath, parentPath, crumbs, memberColor, reduceChat, reasonText, metaText, chatSpec, AGENTS };
+  // ----- the picked VPS (pure) -----
+
+  const CLI_LABELS = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', t3: 't3code' };
+
+  /** "3 天 2 小时", "5 小时 3 分", "12 分钟", "40 秒". */
+  function durationText(s) {
+    s = Math.max(0, Math.floor(s || 0));
+    if (s < 60) return s + ' 秒';
+    const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+    if (d) return h ? `${d} 天 ${h} 小时` : `${d} 天`;
+    if (h) return m ? `${h} 小时 ${m} 分` : `${h} 小时`;
+    return m + ' 分钟';
+  }
+
+  /** "1.1 GB / 3.8 GB（30%）" from kilobytes. */
+  function usageText(u) {
+    if (!u || !u.total_kb) return '';
+    const pct = Math.round((u.used_kb / u.total_kb) * 100);
+    return `${formatSize(u.used_kb * 1024)} / ${formatSize(u.total_kb * 1024)}（${pct}%）`;
+  }
+
+  /** The chats on one VPS: the running ones first, then newest first. */
+  function chatsOn(list, alias) {
+    return (list || []).filter(c => c.spec && c.spec.host === alias)
+      .sort((a, b) => (b.busy - a.busy) || (b.created_ms - a.created_ms));
+  }
+
+  /**
+   * What the chat column does when `alias` is picked: stay on the chat already on screen if it is
+   * that VPS's, else open its running (or newest) chat, else start a fresh one there.
+   */
+  function chatToFollow(currentSpec, list, alias) {
+    if (currentSpec && currentSpec.host === alias) return { stay: true };
+    const pick = chatsOn(list, alias)[0];
+    return pick ? { open: pick } : { fresh: true };
+  }
+
+  /** The history list: the picked VPS's chats unless all are asked for (or none is picked). */
+  function historyFor(list, alias, all) {
+    return all || !alias ? (list || []) : (list || []).filter(c => c.spec && c.spec.host === alias);
+  }
+
+  /**
+   * What the VPS card shows, from a dc_vps_snapshot answer and the chat list: facts about the box,
+   * its agent CLIs, the agents running there (ours linked to their chat), t3 and the chat counts.
+   */
+  function vpsOverview(view, chats) {
+    const facts = [];
+    if (view.system) facts.push(['系统', view.system]);
+    if (view.uptime_s != null) facts.push(['已运行', durationText(view.uptime_s)]);
+    if (view.load && view.load.length) facts.push(['负载', view.load.map(x => Number(x).toFixed(2)).join(' / ')]);
+    if (view.mem) facts.push(['内存', usageText(view.mem)]);
+    if (view.disk) facts.push(['磁盘', usageText(view.disk)]);
+    const byId = new Map((chats || []).map(c => [c.id, c]));
+    const procs = (view.procs || []).map(p => {
+      const c = p.chat ? byId.get(p.chat) : null;
+      return {
+        pid: p.pid, kind: p.kind, label: CLI_LABELS[p.kind] || p.kind, elapsed: durationText(p.elapsed_s),
+        cwd: p.cwd || '', cmd: p.cmd || '', port: p.port == null ? null : p.port,
+        // Ours: started by a console chat (which may since have left the history)
+        ours: !!p.run, chatId: c ? c.id : null, chatTitle: c ? (c.title || '（还没发消息）') : null,
+      };
+    });
+    const serve = procs.find(p => p.kind === 't3');
+    const mine = chatsOn(chats, view.alias);
+    return {
+      alias: view.alias,
+      facts,
+      clis: (view.clis || []).map(c => ({ name: c.name, label: CLI_LABELS[c.name] || c.name, version: c.version || '' })),
+      procs,
+      more: view.more_procs || 0,
+      t3: {
+        installed: (view.clis || []).some(c => c.name === 't3'),
+        port: serve ? serve.port : null,
+        paired: !!(view.t3_link && view.t3_link.paired),
+      },
+      chats: { total: mine.length, busy: mine.filter(c => c.busy).length },
+    };
+  }
+
+  const api = { durationText, usageText, chatsOn, chatToFollow, historyFor, vpsOverview, sortHosts, shortTime, timeAgo, mentionText, visibleEntries, typeAhead, matchHost, hostDot, reachTip, reachSummary, chatTotals, transcriptMarkdown, jobLandsIn, memberLabels, addressedTo, mentionMatches, withMention, memberStates, elapsedText, zhError, escHtml, renderMarkdown, formatSize, joinPath, parentPath, crumbs, memberColor, reduceChat, reasonText, metaText, chatSpec, AGENTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined' || !window.__TAURI__) return;
 
@@ -492,6 +572,9 @@
     focusPane: 1,
     chat: { id: null, state: null, agents: [], mode: 'pipeline', roles: [], rounds: 3, access: 'edit', review: false, spec: null },
     jobs: new Map(),
+    // The picked VPS (shared with the t3 window), its looks by alias {at, data | error}, the chat
+    // list they were drawn with, and the card / history choices
+    active: null, views: {}, chatList: [], viewFolded: loadFlag('agentisland.vpsViewFolded'), historyAll: false,
   };
 
   function toast(text, bad) {
@@ -533,6 +616,7 @@
         list.appendChild(el('div', 'grp', `离线 · ${offline}`)); dividerShown = true;
       }
       const row = el('div', 'host'); row.dataset.alias = h.alias; row.tabIndex = 0; row.setAttribute('role', 'button');
+      if (h.alias === ui.active) { row.classList.add('cur'); row.setAttribute('aria-current', 'true'); }
       const p = ui.probes[h.alias];
       const rc = ui.reach[h.alias];
       const dot = el('span', 'dot ' + hostDot(p, rc));
@@ -545,8 +629,8 @@
       else if (!p && rc && rc.state === 'down') ag.appendChild(el('span', 'chip', '离线'));
       else if (!p && rc && rc.state === 'up' && rc.ms != null) ag.appendChild(el('span', 'chip ms', rc.ms + ' ms'));
       row.append(dot, el('span', 'txt', null)); row.lastChild.append(name, sub, ag);
-      row.title = p && p.error ? zhError(p.error) : p ? p.system : rc ? reachTip(rc) : '点击浏览它的文件夹';
-      row.onclick = () => { const i = ui.focusPane; ui.panes[i].host = h.alias; ui.panes[i].path = '~'; ui.panes[i].sel.clear(); renderPaneHeads(); loadPane(i); probe(h.alias); };
+      row.title = p && p.error ? zhError(p.error) : p ? p.system : rc ? reachTip(rc) : '点击查看这台 VPS';
+      row.onclick = () => selectHost(h.alias, 'console');
       row.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); row.onclick(); } };
       const term = el('button', 'term', '>_'); term.title = '打开 ssh 终端'; term.setAttribute('aria-label', `打开 ${h.alias} 的 ssh 终端`);
       term.onclick = ev => { ev.stopPropagation(); openTerminal(h.alias); };
@@ -590,6 +674,145 @@
     probing.set(alias, p);
     return p;
   }
+
+  // ----- the picked VPS -----
+  // One VPS is the app's picked one (dc_vps_activate). Picking it here or in the t3 window moves
+  // the focused pane there, brings up its chat, and shows a card of what runs on it right now.
+
+  const VIEW_FRESH_MS = 15000;   // a click within this reuses the last look (one ssh login each)
+  const VIEW_REFRESH_MS = 30000; // while picked and on screen, a quiet look this often
+  const viewing = new Map();     // alias → the look in flight
+
+  /** One look at a VPS (machine, agent CLIs, running agents) plus the chat list to link them. */
+  function loadView(alias, force) {
+    const v = ui.views[alias];
+    if (!force && v && v.data && Date.now() - v.at < VIEW_FRESH_MS) return Promise.resolve(v);
+    if (viewing.has(alias)) return viewing.get(alias);
+    const look = Promise.all([invoke('dc_vps_snapshot', { alias }), invoke('dc_chat_list').catch(() => ui.chatList)])
+      .then(([r, list]) => {
+        ui.views[alias] = { at: Date.now(), data: r }; ui.chatList = list || [];
+        // The look answers a probe too: the list's chips and the chat setup need no second login
+        ui.probes[alias] = { system: r.system, agents: (r.clis || []).map(c => c.name).filter(n => AGENTS[n]) };
+      }, e => {
+        ui.views[alias] = { at: Date.now(), error: String(e) };
+        ui.probes[alias] = { error: String(e), agents: [] };
+      })
+      .then(() => { viewing.delete(alias); renderSide(); renderChatSetup(); if (ui.active === alias) renderView(); return ui.views[alias]; });
+    viewing.set(alias, look);
+    // A probe asked for meanwhile (the chat setup) waits for this look instead of logging in again
+    if (!probing.has(alias)) {
+      const pr = look.then(() => { probing.delete(alias); return ui.probes[alias]; });
+      probing.set(alias, pr);
+    }
+    if (ui.active === alias) renderView();
+    return look;
+  }
+
+  /**
+   * Picks a VPS. `from`: 'console' (a click here: the t3 window follows), 't3' (picked there),
+   * 'restore' (the console opens on the one picked before: only marked, nothing moves).
+   */
+  async function selectHost(alias, from) {
+    if (!ui.hosts.some(h => h.alias === alias)) return;
+    ui.active = alias;
+    if (from === 'console') invoke('dc_vps_activate', { alias, from: 'console' }).catch(e => toast(String(e), true));
+    renderSide(); loadView(alias); renderView();
+    if (from === 'restore') return;
+
+    // Its chat, decided before the pane moves so the pane can open that chat's folder
+    const list = await invoke('dc_chat_list').catch(() => ui.chatList);
+    if (ui.active !== alias) return; // another VPS was picked meanwhile
+    ui.chatList = list || [];
+    const follow = chatToFollow(ui.chat.spec, ui.chatList, alias);
+    const i = ui.focusPane; const p = ui.panes[i];
+    // A click here always lands somewhere (as before); a pick from t3 leaves a pane already there
+    if (from === 'console' || p.host !== alias) {
+      const dir = follow.open ? follow.open.spec.cwd : follow.stay && ui.chat.spec ? ui.chat.spec.cwd : '~';
+      p.host = alias; p.path = dir || '~'; p.sel.clear(); renderPaneHeads(); loadPane(i);
+    }
+    try {
+      if (follow.open) { toggleHistory(false); await openChat(follow.open); }
+      else if (follow.fresh && ui.chat.id) newChat(); // an unstarted chat already follows the pane
+    } catch (e) { toast(e, true); }
+    renderView();
+  }
+
+  function viewBox() {
+    let box = $('#vps-view');
+    if (!box) {
+      // Built here rather than in console.html: the card is a JS view; styles live with the page's CSS
+      box = el('section', null); box.id = 'vps-view'; box.setAttribute('aria-label', '当前 VPS'); box.hidden = true;
+      $('#chat-top').after(box);
+    }
+    return box;
+  }
+
+  function actButton(label, act, fn, cls) {
+    const b = el('button', cls || 'mini', label); b.dataset.act = act; b.onclick = fn; return b;
+  }
+
+  /** The card of the picked VPS, at the top of the chat column. */
+  function renderView() {
+    const box = viewBox(); const alias = ui.active;
+    box.hidden = !alias;
+    if (!alias) return;
+    box.dataset.alias = alias; box.classList.toggle('folded', ui.viewFolded);
+    box.textContent = '';
+    const v = ui.views[alias]; const busy = viewing.has(alias);
+    box.classList.toggle('run', busy);
+
+    const head = el('div', 'vv-head');
+    head.append(el('span', 'dot ' + hostDot(ui.probes[alias], ui.reach[alias])), el('strong', 'vv-name', alias),
+      el('span', 'vv-at', busy ? '读取中…' : v ? '更新于 ' + timeAgo(v.at, Date.now()) : ''));
+    head.append(actButton('刷新', 'refresh', () => loadView(alias, true)),
+      actButton(ui.viewFolded ? '展开' : '收起', 'fold', () => { ui.viewFolded = !ui.viewFolded; saveFlag('agentisland.vpsViewFolded', ui.viewFolded); renderView(); }));
+    box.appendChild(head);
+    if (ui.viewFolded) return;
+    if (!v) { box.appendChild(el('div', 'empty', '正在读取这台 VPS 的状态…')); return; }
+    if (v.error) {
+      const e = el('div', 'empty bad', '读取失败：' + zhError(v.error));
+      box.append(e, actButton('打开终端', 'terminal', () => openTerminal(alias)));
+      return;
+    }
+    const o = vpsOverview(v.data, ui.chatList);
+
+    const facts = el('dl', 'vv-facts');
+    for (const [k, val] of o.facts) facts.append(el('dt', null, k), el('dd', null, val));
+    box.appendChild(facts);
+
+    const clis = el('div', 'vv-clis');
+    if (!o.clis.length) clis.appendChild(el('span', 'chip', '还没装 AI CLI'));
+    for (const c of o.clis) { const chip = el('span', 'chip', c.label); chip.dataset.cli = c.name; chip.title = c.version || '版本未知'; clis.appendChild(chip); }
+    box.appendChild(clis);
+
+    const procs = el('div', 'vv-procs');
+    procs.appendChild(el('div', 'vv-sub', o.procs.length ? `正在运行的 AI · ${o.procs.length + o.more}` : '现在没有 AI 在运行'));
+    for (const p of o.procs) {
+      const row = el('div', 'vv-proc' + (p.ours ? ' ours' : '')); row.dataset.pid = p.pid; row.dataset.kind = p.kind;
+      row.title = p.cmd;
+      row.append(el('span', 'vv-k', p.label), el('span', 'vv-t', p.elapsed), el('span', 'vv-cwd', p.kind === 't3' && p.port ? '端口 ' + p.port : p.cwd || ''));
+      if (p.chatId) { const b = actButton('打开对话', 'open-chat', () => focusChat(p.chatId)); b.dataset.chat = p.chatId; row.appendChild(b); }
+      else row.appendChild(el('span', 'vv-src', p.ours ? '本应用启动' : p.kind === 't3' ? '' : '外部'));
+      procs.appendChild(row);
+    }
+    if (o.more) procs.appendChild(el('div', 'empty', `另有 ${o.more} 个未列出`));
+    box.appendChild(procs);
+
+    const t3 = el('div', 'vv-t3');
+    t3.appendChild(el('span', null, !o.t3.installed ? 't3code：未安装' : o.t3.port ? `t3code：运行中（端口 ${o.t3.port}）${o.t3.paired ? '，已配对' : ''}` : 't3code：已安装，未运行'));
+    t3.appendChild(actButton('在 t3code 中打开', 't3', () => invoke('dc_t3_open', { alias }).catch(e => toast(String(e), true))));
+    box.appendChild(t3);
+
+    const chats = el('div', 'vv-chats');
+    chats.appendChild(el('span', null, o.chats.total ? `本机与它的对话：${o.chats.total} 个${o.chats.busy ? `，${o.chats.busy} 个运行中` : ''}` : '本机还没和它对话过'));
+    if (o.chats.total) chats.appendChild(actButton('查看', 'history', () => { ui.historyAll = false; toggleHistory(true); }));
+    box.appendChild(chats);
+  }
+
+  // The look stays fresh while someone watches; a run that ends changes what runs there
+  setInterval(() => { if (ui.active && !ui.viewFolded && document.visibilityState === 'visible') loadView(ui.active, true); }, VIEW_REFRESH_MS);
+  // The card's "更新于" text ages between looks
+  setInterval(() => { if (ui.active && !ui.viewFolded && !viewing.has(ui.active)) { const at = document.querySelector('#vps-view .vv-at'); const v = ui.views[ui.active]; if (at && v) at.textContent = '更新于 ' + timeAgo(v.at, Date.now()); } }, 20000);
 
   // ----- add VPS -----
 
@@ -1233,10 +1456,20 @@
   async function toggleHistory(show) {
     const box = $('#history');
     if (show === false || (!box.hidden && show !== true)) { box.hidden = true; return; }
-    let list = [];
-    try { list = await invoke('dc_chat_list'); } catch (e) { toast(e, true); return; }
+    let all = [];
+    try { all = await invoke('dc_chat_list'); } catch (e) { toast(e, true); return; }
+    ui.chatList = all;
+    // The picked VPS's chats by default; one click shows every VPS's
+    const list = historyFor(all, ui.active, ui.historyAll);
     box.textContent = '';
-    if (!list.length) box.appendChild(el('div', 'empty', '还没有对话记录。'));
+    if (ui.active && all.length) {
+      const scope = el('div', 'hscope');
+      scope.appendChild(el('span', null, ui.historyAll ? `全部 VPS · ${all.length}` : `${ui.active} · ${list.length}`));
+      const b = el('button', 'mini', ui.historyAll ? `只看 ${ui.active}` : `全部 VPS（${all.length}）`); b.dataset.act = 'history-scope';
+      b.onclick = ev => { ev.stopPropagation(); ui.historyAll = !ui.historyAll; toggleHistory(true); };
+      scope.appendChild(b); box.appendChild(scope);
+    }
+    if (!list.length) box.appendChild(el('div', 'empty', all.length ? '这台 VPS 还没有对话记录。' : '还没有对话记录。'));
     for (const c of list) {
       const row = el('div', 'hrow' + (c.id === ui.chat.id ? ' cur' : ''));
       const main = el('div', 'hmain');
@@ -1371,6 +1604,17 @@
     ui.chat.state = reduceChat(ui.chat.state, Object.assign({ at: Date.now() }, e)); scheduleLog();
   }).catch(() => {});
 
+  // A chat that ends changes what runs on its VPS: the card of the picked one looks again
+  listen('dc://chat', ev => {
+    const e = ev.payload;
+    if (!e || e.kind !== 'chat_end' || !ui.active) return;
+    const c = ui.chatList.find(x => x.id === e.chat_id);
+    if (!c || c.spec.host === ui.active) setTimeout(() => loadView(ui.active, true), 800);
+  }).catch(() => {});
+
+  // Picked in the t3 window: this console follows
+  listen('dc://vps-active', ev => { const a = ev.payload; if (a && a.from !== 'console' && a.alias !== ui.active) selectHost(a.alias, a.from || 't3'); }).catch(() => {});
+
   // ----- wiring -----
 
   ui.panes.forEach((p, i) => {
@@ -1448,7 +1692,7 @@
   $('#new-chat').onclick = () => { toggleHistory(false); newChat(); };
   $('#history-btn').onclick = () => toggleHistory();
   // t3code's own app from a VPS, in its window: the VPS of the focused pane, if it shows one
-  $('#t3-btn').onclick = () => { const p = ui.panes[ui.focusPane]; invoke('dc_t3_open', { alias: (p && p.host) || null }).catch(e => toast(String(e), true)); };
+  $('#t3-btn').onclick = () => { const p = ui.panes[ui.focusPane]; invoke('dc_t3_open', { alias: ui.active || (p && p.host) || null }).catch(e => toast(String(e), true)); };
   window.addEventListener('pointerdown', ev => { if (!ev.target.closest('#history, #history-btn')) $('#history').hidden = true; }, true);
   $('#copy-chat').onclick = () => {
     if (!ui.chat.state) { toast('还没有对话内容'); return; }
@@ -1457,5 +1701,7 @@
 
   invoke('dc_transfer_list').then(js => { for (const j of js) ui.jobs.set(j.id, j); renderJobs(); }).catch(() => {});
   initSplit(); renderLog();
-  loadFolder().catch(e => toast(String(e), true)).then(restoreChat);
+  loadFolder().catch(e => toast(String(e), true)).then(restoreChat)
+    // Reopened after a VPS was picked (here or in the t3 window): mark it and show its card
+    .then(() => invoke('dc_vps_active')).then(a => { if (a && !ui.active) selectHost(a, 'restore'); }).catch(() => {});
 })();

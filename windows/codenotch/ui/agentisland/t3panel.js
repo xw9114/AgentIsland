@@ -81,7 +81,7 @@
   const T = window.__TAURI__;
   const invoke = (c, a) => T.core.invoke(c, a);
   const $ = s => document.querySelector(s);
-  const ui = { hosts: [], reach: {}, status: null, busy: null, last: null, query: '', opened: false, shownCur: null };
+  const ui = { hosts: [], reach: {}, status: null, busy: null, last: null, query: '', opened: false, shownCur: null, queued: null };
 
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
@@ -140,7 +140,8 @@
   }
 
   async function connect(alias, repair) {
-    if (ui.busy) return;
+    // Picked again while one connects (clicks in the console are quick): the last pick goes next
+    if (ui.busy) { if (alias !== ui.busy) ui.queued = alias; return; }
     ui.busy = alias; ui.last = alias; render();
     $('#help').hidden = true; $('#acts').hidden = true;
     say('run', `${alias}：${STAGES.starting}`, true);
@@ -158,6 +159,8 @@
       $('#acts').hidden = false; $('#retry').hidden = false;
     } finally {
       ui.busy = null; await refreshStatus();
+      const next = ui.queued; ui.queued = null;
+      if (next && next !== alias && !ui.busy) connect(next, false);
     }
   }
 

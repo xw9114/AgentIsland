@@ -201,6 +201,22 @@ pub fn spawn(program: &Path, args: &[String], with_stdin: bool) -> Result<Child,
     cmd.spawn().map_err(|e| format!("cannot start {}: {e}", program.display()))
 }
 
+/// A real `sh` for tests that run our remote scripts locally; None where there is none (the test
+/// then skips). Git's sh.exe finds sed, tr, tar and sha256sum next to itself only when Git Bash
+/// set up PATH; launched from PowerShell or a CI step they are missing and the scripts quietly
+/// print nothing, so its own folder goes first on PATH.
+#[cfg(test)]
+pub fn test_sh() -> Option<Command> {
+    let sh = [r"C:\Program Files\Git\usr\bin\sh.exe", r"D:\git\Git\usr\bin\sh.exe", "/bin/sh"].into_iter().map(Path::new).find(|p| p.is_file())?;
+    let mut cmd = Command::new(sh);
+    if let Some(dir) = sh.parent() {
+        let rest = std::env::var_os("PATH").unwrap_or_default();
+        let path = std::env::join_paths(std::iter::once(dir.to_path_buf()).chain(std::env::split_paths(&rest))).ok()?;
+        cmd.env("PATH", path);
+    }
+    Some(cmd)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

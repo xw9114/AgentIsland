@@ -150,6 +150,68 @@ pub async fn dc_vps_probe(app: AppHandle, alias: String) -> Result<vps::Probe, S
     blocking(move || vps::probe(&dir, &alias)).await
 }
 
+// ----- the picked VPS: one for the whole app, so the console and the t3 window show the same one -----
+
+static ACTIVE: Mutex<Option<String>> = Mutex::new(None);
+
+#[derive(Clone, Serialize)]
+pub struct Active {
+    pub alias: String,
+    /// Which window picked it ("console" / "t3"), so it does not react to its own pick.
+    pub from: String,
+}
+
+/// Records the picked VPS and tells every window (`dc://vps-active`) when it changed.
+pub fn set_active(app: &AppHandle, alias: &str, from: &str) -> bool {
+    {
+        let mut a = ACTIVE.lock().unwrap();
+        if a.as_deref() == Some(alias) {
+            return false;
+        }
+        *a = Some(alias.to_string());
+    }
+    let _ = app.emit("dc://vps-active", Active { alias: alias.into(), from: from.into() });
+    true
+}
+
+/// A VPS was clicked in `from`: every window shows it; an open t3 window switches to it too.
+#[tauri::command]
+pub fn dc_vps_activate(app: AppHandle, alias: String, from: String) -> Result<bool, String> {
+    if !vps::hosts(&folder(&app))?.iter().any(|h| h.alias == alias) {
+        return Err(format!("{alias} is not in the VPS folder"));
+    }
+    if from != "t3" {
+        crate::dc::t3_commands::follow(&app, &alias);
+    }
+    Ok(set_active(&app, &alias, &from))
+}
+
+/// The VPS picked last in this run of the app, for a window that opens later.
+#[tauri::command]
+pub fn dc_vps_active() -> Option<String> {
+    ACTIVE.lock().unwrap().clone()
+}
+
+/// What the console shows for a picked VPS: one look over ssh, plus what this machine knows.
+#[derive(Serialize)]
+pub struct VpsView {
+    #[serde(flatten)]
+    pub snapshot: vps::snapshot::Snapshot,
+    /// This VPS's t3 link here (local port, paired), once its t3 was opened.
+    pub t3_link: Option<vps::t3::HostLink>,
+}
+
+#[tauri::command]
+pub async fn dc_vps_snapshot(app: AppHandle, alias: String) -> Result<VpsView, String> {
+    let dir = folder(&app);
+    blocking(move || {
+        let snapshot = vps::snapshot::take(&dir, &alias)?;
+        let t3_link = vps::t3::load(&vps::t3::links_file()).hosts.get(&alias).cloned();
+        Ok(VpsView { snapshot, t3_link })
+    })
+    .await
+}
+
 /// A folder listing: `host` empty for this machine (`path` empty → the drives).
 #[tauri::command]
 pub async fn dc_vps_ls(app: AppHandle, host: String, path: String) -> Result<files::Listing, String> {

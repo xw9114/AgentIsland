@@ -302,3 +302,62 @@ test('a pipeline waiting at a review gate', () => {
   assert.equal(C.chatSpec(Object.assign({ mode: 'roundtable' }, base)).review, false, 'only a pipeline has stages to stop between');
   assert.equal(C.chatSpec({ host: 'hk', cwd: '/srv', agents: ['claude'], review: true }).review, false);
 });
+
+test('a picked VPS brings up its own chat: the one on screen, else running, else newest', () => {
+  const list = [
+    { id: 'c1', spec: { host: 'hk' }, busy: false, created_ms: 100 },
+    { id: 'c2', spec: { host: 'hk' }, busy: false, created_ms: 300 },
+    { id: 'c3', spec: { host: 'hk' }, busy: true, created_ms: 200 },
+    { id: 'c4', spec: { host: 'sg' }, busy: false, created_ms: 400 },
+  ];
+  assert.deepEqual(C.chatToFollow({ host: 'hk' }, list, 'hk'), { stay: true });
+  assert.equal(C.chatToFollow({ host: 'sg' }, list, 'hk').open.id, 'c3', 'running first');
+  assert.equal(C.chatToFollow(null, list.filter(c => !c.busy), 'hk').open.id, 'c2', 'else newest');
+  assert.deepEqual(C.chatToFollow({ host: 'hk' }, list, 'jp'), { fresh: true });
+  assert.deepEqual(C.chatsOn(list, 'hk').map(c => c.id), ['c3', 'c2', 'c1']);
+  assert.deepEqual(C.chatsOn(null, 'hk'), []);
+});
+
+test('history shows the picked VPS unless all are asked for', () => {
+  const list = [{ id: 'a', spec: { host: 'hk' } }, { id: 'b', spec: { host: 'sg' } }];
+  assert.deepEqual(C.historyFor(list, 'hk', false).map(c => c.id), ['a']);
+  assert.equal(C.historyFor(list, 'hk', true).length, 2);
+  assert.equal(C.historyFor(list, null, false).length, 2, 'nothing picked: everything');
+});
+
+test('the VPS card: facts, CLIs, running agents linked to chats, t3', () => {
+  const view = {
+    alias: 'hk', system: 'Linux 6.8 x86_64', uptime_s: 93784, load: [0.42, 0.3, 0.25],
+    mem: { total_kb: 4 * 1024 * 1024, used_kb: 1024 * 1024 }, disk: null,
+    clis: [{ name: 'claude', version: '1.0.120' }, { name: 't3', version: 't3 v0.1.13' }],
+    procs: [
+      { pid: 42, kind: 'claude', elapsed_s: 65, cwd: '/srv/app', cmd: 'claude -p', run: 'cabct1', chat: 'cabc', port: null },
+      { pid: 43, kind: 'codex', elapsed_s: 5, cwd: '', cmd: 'codex exec -', run: 'cgonet2', chat: 'cgone', port: null },
+      { pid: 50, kind: 't3', elapsed_s: 3600, cwd: '', cmd: 't3 serve --port 3773', run: null, chat: null, port: 3773 },
+      { pid: 60, kind: 'gemini', elapsed_s: 10, cwd: '/home/u', cmd: 'gemini', run: null, chat: null, port: null },
+    ],
+    more_procs: 2, t3_link: { port: 3773, paired: true },
+  };
+  const chats = [{ id: 'cabc', title: '修复登录', spec: { host: 'hk' }, busy: true, created_ms: 1 }, { id: 'x', title: '', spec: { host: 'sg' }, busy: false, created_ms: 2 }];
+  const o = C.vpsOverview(view, chats);
+  assert.deepEqual(o.facts, [['系统', 'Linux 6.8 x86_64'], ['已运行', '1 天 2 小时'], ['负载', '0.42 / 0.30 / 0.25'], ['内存', '1.0 GB / 4.0 GB（25%）']]);
+  assert.deepEqual(o.clis.map(c => c.label), ['Claude Code', 't3code']);
+  assert.deepEqual(o.procs.map(p => [p.pid, p.ours, p.chatId, p.chatTitle]), [[42, true, 'cabc', '修复登录'], [43, true, null, null], [50, false, null, null], [60, false, null, null]], 'a deleted chat links nowhere');
+  assert.equal(o.procs[0].elapsed, '1 分钟');
+  assert.equal(o.more, 2);
+  assert.deepEqual(o.t3, { installed: true, port: 3773, paired: true });
+  assert.deepEqual(o.chats, { total: 1, busy: 1 });
+  const bare = C.vpsOverview({ alias: 'sg' }, []);
+  assert.deepEqual([bare.facts, bare.clis, bare.procs, bare.t3.installed, bare.chats.total], [[], [], [], false, 0]);
+});
+
+test('durations and usage read short', () => {
+  assert.equal(C.durationText(40), '40 秒');
+  assert.equal(C.durationText(720), '12 分钟');
+  assert.equal(C.durationText(3 * 3600), '3 小时');
+  assert.equal(C.durationText(5 * 3600 + 180), '5 小时 3 分');
+  assert.equal(C.durationText(2 * 86400), '2 天');
+  assert.equal(C.durationText(undefined), '0 秒');
+  assert.equal(C.usageText(null), '');
+  assert.equal(C.usageText({ total_kb: 0, used_kb: 0 }), '');
+});

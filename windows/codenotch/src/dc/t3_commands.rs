@@ -245,7 +245,19 @@ fn connect(app: &AppHandle, alias: &str, repair: bool) -> Result<(), String> {
     main.navigate(url.parse().map_err(|e| format!("{e}"))?).map_err(|e| e.to_string())?;
     *current().lock().unwrap() = Some(alias.to_string());
     tell(app, alias, "ready", "");
+    // Picked here: the console follows
+    crate::dc::vps_commands::set_active(app, alias, "t3");
     Ok(())
+}
+
+/// The VPS picked elsewhere (the console): an open t3 window switches to it. Nothing when the
+/// window is closed, or already shows that VPS — opening it is the user's call, not a click's.
+pub fn follow(app: &AppHandle, alias: &str) {
+    if app.get_window(WINDOW).is_none() || current().lock().unwrap().as_deref() == Some(alias) {
+        return;
+    }
+    *pending().lock().unwrap() = Some(alias.to_string());
+    let _ = app.emit("dc://t3-pick", alias);
 }
 
 /// Makes sure 127.0.0.1:`port` here reaches the VPS's t3: reuses a live forward, else starts one.
