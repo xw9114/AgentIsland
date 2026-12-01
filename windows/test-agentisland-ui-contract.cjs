@@ -23,6 +23,8 @@ test('all AgentIsland standalone pages load tokens.css and keep their JS anchors
       ['app', 'side', 'folder-path', 'host-filter', 'hosts', 'add-btn', 'pane0', 'pane1', 'jobs-wrap', 'split', 'chat', 't3-btn', 'history-btn', 'new-chat', 'crew', 'setup', 'log', 'composer', 'mention', 'msg', 'stop', 'send', 'add', 'ask', 'preview', 'menu', 'toast']],
     ['t3panel.html', ['tokens.css', 't3panel.css', 't3panel.js'],
       ['open', 'sum', 'reload', 'fold', 'filter', 'list', 'msg', 'help', 'install-btn', 'install', 'acts', 'repair', 'retry', 'folded', 'fdot']],
+    ['vpsdock.html', ['tokens.css', 'vpsdock.css', 'vpsdock.js'],
+      ['dock', 'dock-head', 'refresh', 'pin', 'hide', 'rows']],
     ['t3home.html', ['tokens.css'], ['state']],
     ['reason.html', ['tokens.css'], ['title', 'what', 'reason', 'msg', 'count', 'cancel', 'send']],
   ];
@@ -42,10 +44,12 @@ test('island.css keeps anti-aliasing guardrails, light theme and reduced-motion'
   assert.match(css, /#pill:has\(> \.cell ~ \.cell ~ \.cell ~ \.cell ~ \.cell ~ \.cell\)\{gap:14px\}/);
 });
 
-test('console.css covers #vps-view card, .host.cur[aria-current], .ours distinction and #history .hscope', () => {
+test('console.css covers #vps-view card, .host.cur[aria-current], .star, .vv-net, .ours and #history .hscope', () => {
   const css = read('console.css');
   for (const sel of [
     /#hosts \.host\.cur\[aria-current="true"\]/,
+    /\.host \.star\b/,
+    /\.host \.star\.on\b/,
     /#vps-view\b/,
     /#vps-view\.folded\b/,
     /#vps-view\.run\b/,
@@ -53,9 +57,37 @@ test('console.css covers #vps-view card, .host.cur[aria-current], .ours distinct
     /#vps-view \.vv-clis\b/,
     /#vps-view \.vv-proc\.ours\b/,
     /#vps-view \.vv-t3\b/,
+    /#vps-view \.vv-net\b/,
+    /#vps-view \.vv-net\[data-on="1"\]/,
     /#vps-view \.vv-chats\b/,
     /#history \.hscope\b/,
   ]) {
     assert.match(css, sel, `console.css must style ${sel}`);
   }
+});
+
+test('vpsdock.css covers all dock states, respects reduced-motion and avoids sizing transitions on #dock', () => {
+  const css = read('vpsdock.css');
+  for (const sel of [
+    /#dock\b/,
+    /#dock\.open\b/,
+    /#dock\.pinned\b/,
+    /#pin\[aria-pressed="true"\]/,
+    /\.dk-dot\.up\b/,
+    /\.dk-dot\.down\b/,
+    /\.dk-dot\.err\b/,
+    /\.dk-dot\.unknown\b/,
+    /\.dk-dot\.run\b/,
+    /\.dk-badge\b/,
+    /\.dk-last\.run\b/,
+    /\.dk-last\.ok\b/,
+    /\.dk-last\.bad\b/,
+    /\.dk-menu\b/,
+    /prefers-reduced-motion:\s*reduce/,
+  ]) {
+    assert.match(css, sel, `vpsdock.css must cover ${sel}`);
+  }
+  const dockRule = css.match(/#dock\s*\{[^}]*\}/);
+  assert.ok(dockRule, '#dock rule present');
+  assert.doesNotMatch(dockRule[0], /\btransition\s*:/, '#dock must not animate its measured box size');
 });

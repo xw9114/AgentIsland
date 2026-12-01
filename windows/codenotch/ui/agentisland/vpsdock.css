@@ -1,41 +1,400 @@
-/* [agentisland] VPS dock — a working baseline only (layout, sizes, states), on the shared tokens.
- * The UI & QA agent owns this file's look from here on (AGENTS.md section 1). Contract the JS
- * relies on: #dock(.open .pinned), #dock-head, #pin[aria-pressed], #refresh, #hide, #rows,
- * .dk-row[data-alias].{up,down,err,unknown}, .dk-dot(.run) > .dk-badge, .dk-body, .dk-top,
- * .dk-name, .dk-ms, .dk-facts, .dk-last.{run,ok,bad}, .dk-menu > button[data-act].
- * The window is sized to #dock's box, so #dock must not stretch to the viewport.
+/* [agentisland] VPS dock — right-edge floating panel for starred VPSes.
+ * Owned by UI & QA (AGENTS.md section 1), built on shared tokens.css.
+ *
+ * Contract relied on by vpsdock.js:
+ *   #dock(.open .pinned), #dock-head, #pin[aria-pressed], #refresh, #hide, #rows,
+ *   .dk-row[data-alias].{up,down,err,unknown}, .dk-dot(.run) > .dk-badge,
+ *   .dk-body, .dk-top, .dk-name, .dk-ms, .dk-facts, .dk-last.{run,ok,bad},
+ *   .dk-menu > button[data-act].
+ *
+ * Sizing invariant:
+ *   The Tauri window is resized to #dock's measured bounding box (dc_vpsdock_fit).
+ *   Therefore #dock MUST NOT stretch to the viewport, MUST NOT carry outer box-shadow that
+ *   bleeds past its border box, and MUST NOT animate width, height, or padding.
  */
-html, body { margin: 0; background: transparent; overflow: hidden; font: 12px var(--font-sans, "Segoe UI", "Microsoft YaHei", sans-serif); color: var(--ink-primary, #ececf1); user-select: none; }
-[hidden] { display: none !important; }
 
-#dock { position: absolute; top: 0; left: 0; display: inline-flex; flex-direction: column; background: var(--surface-raised, #1b1b1e); border: 1px solid var(--border-default, #2c2c32); border-right: 0; border-radius: 10px 0 0 10px; padding: 6px 4px; box-sizing: border-box; }
-#dock-head { display: none; align-items: center; gap: 2px; padding: 0 2px 4px 6px; }
-#dock.open #dock-head { display: flex; }
-#dock.open { width: 268px; padding: 6px 6px 8px; }
-.dk-title { flex: 1; font-weight: 600; color: var(--ink-secondary, #8d8d96); }
-.dk-icon { width: 22px; height: 22px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-secondary, #8d8d96); cursor: pointer; font: inherit; }
-.dk-icon:hover { background: var(--surface-hover, #26262b); color: var(--ink-primary, #ececf1); }
-#pin[aria-pressed="true"] { background: var(--accent-soft, rgba(10,132,255,.18)); }
+html, body {
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-primary);
+  user-select: none;
+}
 
-#rows { display: flex; flex-direction: column; gap: 4px; }
-.dk-row { display: flex; align-items: flex-start; gap: 8px; padding: 4px; border-radius: 7px; cursor: pointer; }
-#dock.open .dk-row { padding: 6px; }
-.dk-row:hover, .dk-row:focus-visible { background: var(--surface-hover, #26262b); outline: none; }
-.dk-dot { position: relative; flex: none; width: 10px; height: 10px; margin: 3px 2px; border-radius: 50%; background: var(--ink-muted, #5c5c66); }
-.dk-dot.up { background: var(--status-ok, #30d158); }
-.dk-dot.down { background: transparent; border: 1.5px solid var(--ink-muted, #5c5c66); box-sizing: border-box; }
-.dk-dot.err { background: var(--status-bad, #ff453a); }
-.dk-dot.run { box-shadow: 0 0 0 3px var(--accent-soft, rgba(10,132,255,.25)); }
-.dk-badge { position: absolute; top: -7px; right: -9px; min-width: 13px; height: 13px; padding: 0 3px; box-sizing: border-box; border-radius: 7px; background: var(--accent, #0a84ff); color: var(--ink-on-accent, #fff); font-size: 9px; line-height: 13px; text-align: center; }
-.dk-body { min-width: 0; flex: 1; }
-.dk-top { display: flex; gap: 6px; align-items: baseline; }
-.dk-name { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dk-ms, .dk-facts { color: var(--ink-secondary, #8d8d96); font-size: 11px; font-variant-numeric: tabular-nums; }
-.dk-last { margin-top: 2px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-secondary, #8d8d96); }
-.dk-last.run { color: var(--accent, #0a84ff); }
-.dk-last.ok { color: var(--status-ok, #30d158); }
-.dk-last.bad { color: var(--status-bad, #ff453a); }
+#dock {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  flex-direction: column;
+  background: var(--surface-base);
+  border: 1px solid var(--border-default);
+  border-right: 0;
+  border-radius: 12px 0 0 12px;
+  padding: 6px 5px 6px 6px;
+  box-shadow: inset 0 1px 0 var(--border-highlight);
+}
 
-.dk-menu { position: absolute; z-index: 10; display: flex; flex-direction: column; min-width: 150px; padding: 4px; border-radius: 8px; background: var(--surface-overlay, #232327); border: 1px solid var(--border-default, #2c2c32); box-shadow: var(--shadow-md, 0 6px 20px rgba(0,0,0,.35)); }
-.dk-menu button { text-align: left; padding: 6px 10px; border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
-.dk-menu button:hover { background: var(--surface-hover, #26262b); }
+#dock.open {
+  width: 276px;
+  padding: 8px 8px 9px;
+}
+
+#dock.pinned {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border-default));
+}
+
+/* ---- Expanded header ---- */
+#dock-head {
+  display: none;
+  align-items: center;
+  gap: 3px;
+  padding: 0 1px 7px 5px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+#dock.open #dock-head {
+  display: flex;
+}
+
+.dk-title {
+  flex: 1;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.dk-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 23px;
+  height: 23px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  line-height: 1;
+  transition: background var(--t-fast) ease, border-color var(--t-fast) ease, color var(--t-fast) ease;
+}
+
+.dk-icon:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-subtle);
+  color: var(--ink-primary);
+}
+
+#pin[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+#pin[aria-pressed="true"]:hover {
+  background: var(--accent-soft-strong);
+}
+
+#hide {
+  font-size: 14px;
+}
+
+#hide:hover {
+  background: var(--status-bad-soft);
+  border-color: color-mix(in srgb, var(--status-bad) 30%, transparent);
+  color: var(--status-bad);
+}
+
+/* ---- Rows (collapsed dots / expanded cards) ---- */
+#rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+#dock.open #rows {
+  gap: 5px;
+}
+
+.dk-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 9px;
+  padding: 5px 6px 5px 5px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background var(--t-fast) ease, border-color var(--t-fast) ease, opacity var(--t-fast) ease;
+}
+
+.dk-row:hover,
+.dk-row:focus-visible {
+  background: var(--surface-hover);
+  outline: none;
+}
+
+.dk-row:focus-visible {
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+#dock.open .dk-row {
+  justify-content: flex-start;
+  gap: 11px;
+  padding: 7px 9px 7px 8px;
+  background: var(--surface-raised);
+  border-color: var(--border-subtle);
+}
+
+#dock.open .dk-row:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-default);
+}
+
+#dock.open .dk-row.down {
+  background: var(--surface-canvas);
+  opacity: 0.66;
+}
+
+#dock.open .dk-row.down:hover {
+  opacity: 0.88;
+}
+
+#dock.open .dk-row.err {
+  border-color: color-mix(in srgb, var(--status-bad) 34%, var(--border-subtle));
+}
+
+#dock.open .dk-row:has(.dk-dot.run) {
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface-raised));
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--border-subtle));
+}
+
+#dock.open .dk-row:has(.dk-dot.run):hover {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface-raised));
+  border-color: var(--accent-border);
+}
+
+/* ---- Status dot & running AI count badge ---- */
+/* Keep .dk-dot at opacity:1 so child .dk-badge is never dimmed by parent opacity */
+.dk-dot {
+  position: relative;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin: 4px 5px 3px 2px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ink-muted) 48%, transparent);
+}
+
+#dock.open .dk-dot {
+  margin: 4px 2px 0 1px;
+}
+
+.dk-dot.up {
+  background: var(--status-ok);
+  box-shadow: 0 0 0 2.5px var(--status-ok-soft);
+}
+
+.dk-dot.down {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.6px color-mix(in srgb, var(--ink-muted) 68%, transparent);
+}
+
+.dk-dot.err {
+  background: var(--status-bad);
+  box-shadow: 0 0 0 2.5px var(--status-bad-soft);
+}
+
+.dk-dot.unknown {
+  background: color-mix(in srgb, var(--ink-muted) 52%, transparent);
+}
+
+.dk-dot.run {
+  box-shadow: 0 0 0 2px var(--surface-base), 0 0 0 3.6px var(--accent);
+}
+
+.dk-dot.run::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 1.5px solid var(--accent);
+  opacity: 0.55;
+  pointer-events: none;
+  animation: dk-ring-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes dk-ring-pulse {
+  0%, 100% { opacity: 0.2; transform: scale(0.92); }
+  50% { opacity: 0.75; transform: scale(1.1); }
+}
+
+.dk-badge {
+  position: absolute;
+  top: -6px;
+  right: -8px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3.5px;
+  border-radius: 99px;
+  background: var(--accent);
+  color: var(--ink-on-accent);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 14px;
+  text-align: center;
+  box-shadow: 0 0 0 1.5px var(--surface-base);
+  pointer-events: none;
+}
+
+#dock.open .dk-badge {
+  box-shadow: 0 0 0 1.5px var(--surface-raised);
+}
+
+/* ---- Card body (only rendered when #dock.open) ---- */
+.dk-body {
+  min-width: 0;
+  flex: 1;
+  animation: dk-enter 140ms var(--ease-out) both;
+}
+
+@keyframes dk-enter {
+  from { opacity: 0; transform: translateX(3px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.dk-top {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.dk-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dk-ms {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+}
+
+.dk-facts {
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dk-last {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dk-last.run {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.dk-last.ok {
+  color: var(--status-ok);
+}
+
+.dk-last.bad {
+  color: var(--status-bad);
+}
+
+/* ---- Context menu ---- */
+.dk-menu {
+  position: absolute;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 158px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: var(--surface-overlay);
+  border: 1px solid var(--border-default);
+  box-shadow: inset 0 1px 0 var(--border-highlight);
+}
+
+.dk-menu button {
+  text-align: left;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ink-primary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 90ms ease, color 90ms ease;
+}
+
+.dk-menu button:hover,
+.dk-menu button:focus-visible {
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.dk-menu button[data-act="unstar"] {
+  position: relative;
+  margin-top: 5px;
+  color: var(--ink-secondary);
+}
+
+.dk-menu button[data-act="unstar"]::before {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: -3px;
+  height: 1px;
+  background: var(--border-subtle);
+  pointer-events: none;
+}
+
+.dk-menu button[data-act="unstar"]:hover,
+.dk-menu button[data-act="unstar"]:focus-visible {
+  background: var(--status-bad-soft);
+  color: var(--status-bad);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dk-dot.run::after,
+  .dk-body {
+    animation: none;
+  }
+}

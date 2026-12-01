@@ -311,7 +311,7 @@ html, body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding-right: 26px;
+  padding-right: 54px;
 }
 
 .host.cur .name {
@@ -359,6 +359,46 @@ html, body {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   color: var(--ink-muted);
+}
+
+.host .star {
+  position: absolute;
+  right: 36px;
+  top: 7px;
+  opacity: 0;
+  width: 21px;
+  height: 20px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-default);
+  background: var(--surface-raised);
+  font-size: 11px;
+  line-height: 1;
+  color: var(--ink-muted);
+  transition: opacity var(--t-fast) ease, color var(--t-fast) ease, border-color var(--t-fast) ease, background var(--t-fast) ease;
+}
+
+.host:hover .star,
+.host:focus-within .star,
+.host .star.on,
+.host .star[aria-pressed="true"] {
+  opacity: 1;
+}
+
+.host .star:hover {
+  color: var(--status-warn);
+  border-color: color-mix(in srgb, var(--status-warn) 44%, transparent);
+  background: var(--status-warn-soft);
+}
+
+.host .star.on,
+.host .star[aria-pressed="true"] {
+  color: var(--status-warn);
+  border-color: color-mix(in srgb, var(--status-warn) 34%, transparent);
+  background: var(--status-warn-soft);
 }
 
 .host .term {
@@ -1140,6 +1180,55 @@ html, body {
 #vps-view .vv-t3 button[data-act="t3"]:hover {
   background: var(--accent-soft-strong);
   border-color: var(--accent-border);
+}
+
+/* GitHub proxy switch inside #vps-view */
+#vps-view .vv-net {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 5px;
+  padding: 5px 0 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+#vps-view .vv-net[data-on="1"] {
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  background: var(--accent-soft);
+}
+
+#vps-view .vv-net label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-primary);
+}
+
+#vps-view .vv-net input[type="checkbox"][data-act="github-proxy"] {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+  flex: none;
+}
+
+#vps-view .vv-net .vv-note {
+  padding-left: 19px;
+  font-size: 10.5px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+}
+
+#vps-view .vv-net[data-on="1"] .vv-note {
+  color: var(--ink-secondary);
 }
 
 #chat-head {

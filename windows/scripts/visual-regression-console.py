@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""[agentisland] Playwright visual & DOM regression suite for the VPS console card (#vps-view).
+"""[agentisland] Playwright visual & DOM regression suite for the VPS console (#vps-view, .star, .vv-net).
 
-Mocks window.__TAURI__ (matching src/dc/vps/snapshot.rs & test-agentisland-console.cjs) and
-verifies 4 card states (loading, error, no-ai, rich with .ours + external) plus folded card and
-#history .hscope across both dark and light color schemes, asserting 0 console/page errors.
+Always rebuilds ui-dist first (or fails if ui-dist is older than ui/ when --no-rebrand is passed),
+mocks window.__TAURI__ using RFC 5737 reserved IPv4 addresses only (matching src/dc/vps/snapshot.rs
+and test-agentisland-console.cjs), and verifies:
+  - 4 card states (loading, error, no-ai, rich with .ours + external)
+  - folded card + #history .hscope
+  - .host .star (starred & unstarred)
+  - .vv-net GitHub proxy 3 states (off, on without local proxy, active)
+across both dark and light color schemes, asserting 0 console/page errors.
 
 Usage (from windows/):
     python scripts/visual-regression-console.py --out <screenshot-dir>
@@ -12,13 +17,34 @@ Usage (from windows/):
 import argparse
 import http.server
 import socketserver
+import subprocess
 import sys
 import threading
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
+UI_SRC = ROOT / "codenotch" / "ui"
 UI_DIST = ROOT / "codenotch" / "ui-dist"
+
+
+def newest_mtime(folder: Path) -> float:
+    return max((p.stat().st_mtime for p in folder.rglob("*") if p.is_file()), default=0.0)
+
+
+def ensure_fresh_ui_dist(rebuild: bool) -> None:
+    if rebuild:
+        r = subprocess.run(
+            ["cargo", "run", "--locked", "-p", "agentisland-rebrand"],
+            cwd=str(ROOT),
+            check=False,
+        )
+        if r.returncode != 0:
+            raise SystemExit(f"agentisland-rebrand failed with exit code {r.returncode}")
+    if not (UI_DIST / "agentisland" / "console.html").is_file():
+        raise SystemExit("ui-dist/agentisland/console.html missing — run `cargo run --locked -p agentisland-rebrand`")
+    if newest_mtime(UI_SRC) > newest_mtime(UI_DIST) + 0.5:
+        raise SystemExit("ui-dist/ is older than ui/ — rebuild with `cargo run --locked -p agentisland-rebrand`")
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -39,19 +65,37 @@ def start_server():
 
 MOCK_TEMPLATE = r"""
 window.__TAURI_LISTENERS__ = {};
+window.__STARRED__ = ['hk-prod', 'tokyo-gpu'];
 window.__TAURI__ = {
   core: {
     invoke: (cmd, args) => {
       const now = Date.now();
       const mode = window.__CARD_SCENARIO__ || 'rich';
+      const proxyMode = window.__PROXY_MODE__ || 'off';
+      const proxyObj = proxyMode === 'active'
+        ? { on: true, local_port: 7897 }
+        : proxyMode === 'no-proxy'
+          ? { on: true, local_port: null }
+          : { on: false, local_port: 7897 };
       switch (cmd) {
         case 'dc_vps_folder':
           return Promise.resolve({ dir: 'C:\\Users\\dev\\.ssh', config_exists: true, keys: ['id_ed25519'] });
+        case 'dc_vps_starred':
+          return Promise.resolve(window.__STARRED__.slice());
+        case 'dc_vps_star_set':
+          if (args.on) {
+            if (!window.__STARRED__.includes(args.alias)) window.__STARRED__.push(args.alias);
+          } else {
+            window.__STARRED__ = window.__STARRED__.filter(a => a !== args.alias);
+          }
+          return Promise.resolve(window.__STARRED__.slice());
+        case 'dc_vps_github_proxy_set':
+          return Promise.resolve({ on: !!args.on, local_port: proxyMode === 'no-proxy' ? null : 7897 });
         case 'dc_vps_list':
           return Promise.resolve([
-            { alias: 'hk-prod', hostname: '43.132.18.92', user: 'ubuntu', port: 22 },
-            { alias: 'tokyo-gpu', hostname: '154.82.11.40', user: 'root', port: 2222 },
-            { alias: 'sg-bare', hostname: '103.41.88.19', user: 'dev', port: 22 },
+            { alias: 'hk-prod', hostname: '203.0.113.10', user: 'ubuntu', port: 22 },
+            { alias: 'tokyo-gpu', hostname: '203.0.113.20', user: 'root', port: 2222 },
+            { alias: 'sg-bare', hostname: '192.0.2.30', user: 'dev', port: 22 },
             { alias: 'us-down', hostname: '198.51.100.7', user: 'root', port: 22 },
           ]);
         case 'dc_vps_reach':
@@ -88,6 +132,7 @@ window.__TAURI__ = {
               procs: [],
               more_procs: 0,
               t3_link: null,
+              github_proxy: proxyObj,
             });
           }
           return Promise.resolve({
@@ -113,6 +158,7 @@ window.__TAURI__ = {
             ],
             more_procs: 2,
             t3_link: { port: 3773, paired: true },
+            github_proxy: proxyObj,
           });
         case 'dc_vps_ls':
           if (!args.host) {
@@ -192,11 +238,13 @@ window.__TAURI__ = {
 """
 
 
-def assert_dom(page, scenario):
+def assert_dom(page, scenario, proxy_mode):
     card = page.locator("#vps-view")
     assert card.is_visible(), f"[{scenario}] #vps-view should be visible"
     active = page.locator('#hosts .host.cur[aria-current="true"]')
     assert active.count() == 1, f"[{scenario}] expected exactly one active host with aria-current=true"
+    assert page.locator('#hosts .host .star.on[aria-pressed="true"]').count() == 2, "expected 2 starred hosts"
+    assert page.locator('#hosts .host .star:not(.on)[aria-pressed="false"]').count() == 2, "expected 2 unstarred hosts"
 
     if scenario == "loading":
         assert "run" in (card.get_attribute("class") or ""), "loading card must have .run"
@@ -218,18 +266,28 @@ def assert_dom(page, scenario):
         assert card.locator('.vv-proc.ours button[data-act="open-chat"]').count() == 1
         assert card.locator(".vv-proc:not(.ours) .vv-src", has_text="外部").count() == 1
         assert card.locator(".vv-procs > .empty", has_text="另有 2 个未列出").is_visible()
-        # Verify card remains compact so #log keeps generous space
+        net = card.locator(".vv-net")
+        assert net.is_visible(), "expected .vv-net GitHub proxy row"
+        if proxy_mode == "off":
+            assert net.get_attribute("data-on") == "0"
+            assert "只在对话进行时" in net.locator(".vv-note").inner_text()
+        elif proxy_mode == "no-proxy":
+            assert net.get_attribute("data-on") == "1"
+            assert "暂不生效" in net.locator(".vv-note").inner_text()
+        elif proxy_mode == "active":
+            assert net.get_attribute("data-on") == "1"
+            assert "127.0.0.1:7897" in net.locator(".vv-note").inner_text()
         box = card.bounding_box()
-        assert box and box["height"] <= 390, f"rich card too tall: {box}"
+        assert box and box["height"] <= 430, f"rich card too tall: {box}"
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, required=True, help="Directory to save rendered PNG screenshots")
+    ap.add_argument("--no-rebrand", action="store_true", help="Skip cargo rebrand (fails if ui-dist is stale)")
     args = ap.parse_args()
-    if not (UI_DIST / "agentisland" / "console.html").is_file():
-        print("ui-dist/agentisland/console.html missing — run `cargo run --locked -p agentisland-rebrand` first", file=sys.stderr)
-        return 1
+
+    ensure_fresh_ui_dist(rebuild=not args.no_rebrand)
     args.out.mkdir(parents=True, exist_ok=True)
 
     httpd, port = start_server()
@@ -239,30 +297,40 @@ def main():
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch()
-            scenarios = ["loading", "error", "no-ai", "rich"]
+            cases = [
+                ("loading", "off", "loading"),
+                ("error", "off", "error"),
+                ("no-ai", "off", "no-ai"),
+                ("rich", "off", "rich-proxy-off"),
+                ("rich", "no-proxy", "rich-proxy-noproxy"),
+                ("rich", "active", "rich-proxy-active"),
+            ]
             for scheme in ("dark", "light"):
-                for sc in scenarios:
+                for sc, pm, tag in cases:
                     ctx = browser.new_context(viewport={"width": 1320, "height": 820}, color_scheme=scheme, device_scale_factor=2)
                     page = ctx.new_page()
                     errs = []
                     page.on("pageerror", lambda e: errs.append(f"pageerror: {e}"))
                     page.on("console", lambda m: errs.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
-                    page.add_init_script(f"window.__CARD_SCENARIO__ = '{sc}';\n" + MOCK_TEMPLATE)
+                    page.add_init_script(f"window.__CARD_SCENARIO__ = '{sc}'; window.__PROXY_MODE__ = '{pm}';\n" + MOCK_TEMPLATE)
                     page.goto(base + "/agentisland/console.html", wait_until="networkidle")
                     page.wait_for_timeout(450)
+                    # Hover an unstarred host on the active proxy view to show ☆ + >_ together
+                    if tag == "rich-proxy-active":
+                        page.locator('#hosts .host[data-alias="sg-bare"]').hover()
+                        page.wait_for_timeout(120)
                     try:
-                        assert_dom(page, sc)
+                        assert_dom(page, sc, pm)
                     except AssertionError as ex:
-                        failures.append((f"{sc}-{scheme}", str(ex)))
-                    out_png = args.out / f"vps-card-{sc}-{scheme}.png"
+                        failures.append((f"{tag}-{scheme}", str(ex)))
+                    out_png = args.out / f"vps-card-{tag}-{scheme}.png"
                     page.screenshot(path=str(out_png))
                     print(f"CAPTURED: {out_png.name} (errors={len(errs)})")
                     for e in errs:
                         print("  ERR:", e)
-                        failures.append((f"{sc}-{scheme}", e))
+                        failures.append((f"{tag}-{scheme}", e))
 
-                    # On rich scenario, also verify folded state + #history .hscope
-                    if sc == "rich":
+                    if tag == "rich-proxy-active":
                         page.locator('#vps-view button[data-act="fold"]').click()
                         page.wait_for_timeout(120)
                         assert "folded" in (page.locator("#vps-view").get_attribute("class") or "")
