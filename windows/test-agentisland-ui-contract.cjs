@@ -41,3 +41,21 @@ test('island.css keeps anti-aliasing guardrails, light theme and reduced-motion'
   assert.match(css, /#pill\{gap:24px\}/);
   assert.match(css, /#pill:has\(> \.cell ~ \.cell ~ \.cell ~ \.cell ~ \.cell ~ \.cell\)\{gap:14px\}/);
 });
+
+test('console.css covers #vps-view card, .host.cur[aria-current], .ours distinction and #history .hscope', () => {
+  const css = read('console.css');
+  for (const sel of [
+    /#hosts \.host\.cur\[aria-current="true"\]/,
+    /#vps-view\b/,
+    /#vps-view\.folded\b/,
+    /#vps-view\.run\b/,
+    /#vps-view dl\.vv-facts\b/,
+    /#vps-view \.vv-clis\b/,
+    /#vps-view \.vv-proc\.ours\b/,
+    /#vps-view \.vv-t3\b/,
+    /#vps-view \.vv-chats\b/,
+    /#history \.hscope\b/,
+  ]) {
+    assert.match(css, sel, `console.css must style ${sel}`);
+  }
+});

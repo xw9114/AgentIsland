@@ -227,17 +227,31 @@ html, body {
   background: var(--surface-hover);
 }
 
-.host.cur {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 24%, transparent);
+.host:focus-visible {
+  outline: none;
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 2px var(--focus-ring);
 }
 
-.host.cur::before {
+#hosts .host.cur,
+#hosts .host.cur[aria-current="true"] {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+#hosts .host.cur:hover,
+#hosts .host.cur[aria-current="true"]:hover {
+  background: var(--accent-soft-strong);
+  border-color: var(--accent-border);
+}
+
+#hosts .host.cur::before,
+#hosts .host.cur[aria-current="true"]::before {
   content: "";
   position: absolute;
   left: -1px;
-  top: 8px;
-  bottom: 8px;
+  top: 7px;
+  bottom: 7px;
   width: 2.5px;
   border-radius: 2px;
   background: var(--accent);
@@ -774,6 +788,360 @@ html, body {
   color: var(--accent);
 }
 
+/* ---- Active VPS snapshot card (#vps-view, injected after #chat-top) ---- */
+#vps-view {
+  flex: none;
+  max-height: 46%;
+  overflow-y: auto;
+  padding: 7px 12px 8px;
+  background: var(--surface-raised);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 12px;
+}
+
+#vps-view.folded {
+  padding: 6px 12px;
+  overflow: hidden;
+}
+
+#vps-view .vv-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 22px;
+}
+
+#vps-view .vv-head .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--ink-muted);
+  opacity: 0.45;
+}
+
+#vps-view .vv-head .dot.ok {
+  background: var(--status-ok);
+  opacity: 1;
+  box-shadow: 0 0 0 2.5px var(--status-ok-soft);
+}
+
+#vps-view .vv-head .dot.up {
+  background: transparent;
+  opacity: 1;
+  box-shadow: inset 0 0 0 1.8px var(--status-ok);
+}
+
+#vps-view .vv-head .dot.down {
+  background: transparent;
+  opacity: 0.65;
+  box-shadow: inset 0 0 0 1.4px var(--ink-muted);
+}
+
+#vps-view .vv-head .dot.unknown {
+  background: var(--ink-muted);
+  opacity: 0.4;
+}
+
+#vps-view .vv-head .dot.bad,
+#vps-view .vv-head .dot.err {
+  background: var(--status-bad);
+  opacity: 1;
+  box-shadow: 0 0 0 2.5px var(--status-bad-soft);
+}
+
+#vps-view .vv-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+#vps-view .vv-at {
+  margin-right: auto;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+#vps-view.run .vv-at {
+  color: var(--accent);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+#vps-view .mini {
+  height: 22px;
+  padding: 0 7px;
+  font-size: 11px;
+  flex: none;
+}
+
+#vps-view > .empty {
+  padding: 7px 0 1px;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+#vps-view > .empty.bad {
+  margin-top: 7px;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--status-bad-soft);
+  border: 1px solid color-mix(in srgb, var(--status-bad) 28%, transparent);
+  color: var(--status-bad);
+}
+
+#vps-view > button[data-act="terminal"] {
+  margin-top: 7px;
+  border-color: var(--border-default);
+  background: var(--surface-base);
+  color: var(--ink-primary);
+}
+
+/* Two-column compact system readout */
+#vps-view dl.vv-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr);
+  gap: 2px 10px;
+  align-items: baseline;
+  margin: 6px 0 0;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-canvas);
+  border: 1px solid var(--border-subtle);
+}
+
+#vps-view dl.vv-facts:empty {
+  display: none;
+}
+
+#vps-view dl.vv-facts dt {
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+#vps-view dl.vv-facts dd {
+  margin: 0;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Installed AI CLIs */
+#vps-view .vv-clis {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 7px;
+}
+
+#vps-view .vv-clis .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-base);
+  border: 1px solid var(--border-subtle);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--ink-primary);
+}
+
+#vps-view .vv-clis .chip:not([data-cli]) {
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--border-default);
+  color: var(--ink-muted);
+  font-weight: 400;
+}
+
+#vps-view .vv-clis .chip[data-cli]::before {
+  content: "";
+  width: 5.5px;
+  height: 5.5px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--ink-muted);
+}
+
+#vps-view .vv-clis .chip[data-cli="claude"]::before { background: #d97757; }
+#vps-view .vv-clis .chip[data-cli="codex"]::before  { background: var(--status-ok); }
+#vps-view .vv-clis .chip[data-cli="gemini"]::before { background: var(--accent); }
+#vps-view .vv-clis .chip[data-cli="t3"]::before     { background: #9b87f5; }
+
+/* Running AI processes: clear separation between .ours and external */
+#vps-view .vv-procs {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+#vps-view .vv-sub {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ink-muted);
+  margin-bottom: 4px;
+}
+
+#vps-view .vv-proc {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  min-height: 24px;
+  padding: 2px 7px;
+  margin-bottom: 2px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-canvas);
+  font-size: 11px;
+  transition: border-color var(--t-fast) ease, background var(--t-fast) ease;
+}
+
+#vps-view .vv-proc:last-child {
+  margin-bottom: 0;
+}
+
+#vps-view .vv-proc.ours {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  box-shadow: inset 2.5px 0 0 var(--accent);
+  padding-left: 9px;
+}
+
+#vps-view .vv-proc .vv-k {
+  font-weight: 500;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+#vps-view .vv-proc.ours .vv-k {
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+#vps-view .vv-proc[data-kind="t3"] .vv-k {
+  color: var(--status-ok);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+#vps-view .vv-proc .vv-t {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+#vps-view .vv-proc .vv-cwd {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-secondary);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#vps-view .vv-proc.ours .vv-cwd {
+  color: var(--ink-primary);
+}
+
+#vps-view .vv-proc .vv-src {
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 17px;
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-raised);
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+#vps-view .vv-proc .vv-src:empty {
+  display: none;
+}
+
+#vps-view .vv-proc.ours .vv-src {
+  background: var(--accent-soft-strong);
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+#vps-view .vv-proc button[data-act="open-chat"] {
+  height: 20px;
+  padding: 0 7px;
+  font-size: 10.5px;
+  background: var(--surface-raised);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+#vps-view .vv-proc button[data-act="open-chat"]:hover {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--ink-on-accent);
+}
+
+#vps-view .vv-procs > .empty {
+  padding: 3px 4px 0;
+  font-size: 10.5px;
+  color: var(--ink-muted);
+}
+
+/* Footer status strips: t3 & local chats */
+#vps-view .vv-t3,
+#vps-view .vv-chats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 11px;
+  color: var(--ink-secondary);
+}
+
+#vps-view .vv-t3 > span,
+#vps-view .vv-chats > span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#vps-view .vv-t3 button[data-act="t3"] {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+#vps-view .vv-t3 button[data-act="t3"]:hover {
+  background: var(--accent-soft-strong);
+  border-color: var(--accent-border);
+}
+
 #chat-head {
   display: flex;
   gap: 8px;
@@ -825,6 +1193,37 @@ html, body {
   border-radius: var(--radius-lg);
   background: var(--surface-overlay);
   box-shadow: var(--shadow-lg);
+}
+
+#history .hscope {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px 7px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+#history .hscope > span {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-secondary);
+}
+
+#history .hscope button[data-act="history-scope"] {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+#history .hscope button[data-act="history-scope"]:hover {
+  background: var(--accent-soft-strong);
+  border-color: var(--accent-border);
 }
 
 .hrow {
