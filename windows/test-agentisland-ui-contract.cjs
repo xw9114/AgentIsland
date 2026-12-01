@@ -1,0 +1,43 @@
+// [agentisland] Design-system & DOM contract regression checks for AgentIsland UI pages.
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { readFileSync, existsSync } = require('node:fs');
+const { join } = require('node:path');
+
+const UI = join(__dirname, 'codenotch', 'ui', 'agentisland');
+const read = name => readFileSync(join(UI, name), 'utf8');
+
+test('shared tokens.css exists and covers dark, light and reduced-motion', () => {
+  assert.ok(existsSync(join(UI, 'tokens.css')));
+  const css = read('tokens.css');
+  assert.match(css, /--surface-canvas:/);
+  assert.match(css, /--ink-primary:/);
+  assert.match(css, /--border-subtle:/);
+  assert.match(css, /@media\s*\(prefers-color-scheme:\s*light\)/);
+  assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
+});
+
+test('all AgentIsland standalone pages load tokens.css and keep their JS anchors', () => {
+  const checks = [
+    ['console.html', ['tokens.css', 'console.css', 'console.js'],
+      ['app', 'side', 'folder-path', 'host-filter', 'hosts', 'add-btn', 'pane0', 'pane1', 'jobs-wrap', 'split', 'chat', 't3-btn', 'history-btn', 'new-chat', 'crew', 'setup', 'log', 'composer', 'mention', 'msg', 'stop', 'send', 'add', 'ask', 'preview', 'menu', 'toast']],
+    ['t3panel.html', ['tokens.css', 't3panel.css', 't3panel.js'],
+      ['open', 'sum', 'reload', 'fold', 'filter', 'list', 'msg', 'help', 'install-btn', 'install', 'acts', 'repair', 'retry', 'folded', 'fdot']],
+    ['t3home.html', ['tokens.css'], ['state']],
+    ['reason.html', ['tokens.css'], ['title', 'what', 'reason', 'msg', 'count', 'cancel', 'send']],
+  ];
+  for (const [file, refs, ids] of checks) {
+    const html = read(file);
+    for (const r of refs) assert.ok(html.includes(r), `${file} references ${r}`);
+    for (const id of ids) assert.match(html, new RegExp(`id="${id}"`), `${file} preserves #${id}`);
+  }
+});
+
+test('island.css keeps anti-aliasing guardrails, light theme and reduced-motion', () => {
+  const css = read('island.css');
+  assert.match(css, /:root\[data-theme="light"\]/);
+  assert.match(css, /#pillContour/);
+  assert.match(css, /prefers-reduced-motion:\s*reduce/);
+  assert.match(css, /#pill\{gap:24px\}/);
+  assert.match(css, /#pill:has\(> \.cell ~ \.cell ~ \.cell ~ \.cell ~ \.cell ~ \.cell\)\{gap:14px\}/);
+});

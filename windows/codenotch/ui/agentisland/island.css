@@ -1,11 +1,36 @@
 /* AgentIsland additions to the notch page. Colours come from --ai-* (set by island.js from config);
-   the defaults here only cover the moment before they arrive. */
-:root{--ai-idle:#8E8E93;--ai-running:#0A84FF;--ai-error:#FF453A;--ai-attention:#FF9F0A}
+   the defaults here only cover the moment before they arrive.
+   Respects upstream windows/codenotch/ui/README.md anti-aliasing constraints (#pillContour, #aaDefs,
+   body.contour-ready, SSAA filters, light surface theme, prefers-reduced-motion). */
+:root{
+  --ai-idle:#8E8E93;
+  --ai-running:#0A84FF;
+  --ai-error:#FF453A;
+  --ai-attention:#FF9F0A;
+  --ai-allow:#27b768;
+  --ai-allow-ink:#041a0d;
+  --ai-code-bg:rgba(255,255,255,.055);
+  --ai-code-line:rgba(255,255,255,.08);
+  --ai-ghost-bg:rgba(255,255,255,.06);
+  --ai-ghost-hover:rgba(255,255,255,.11);
+  --ai-ghost-line:rgba(255,255,255,.11);
+}
+:root[data-theme="light"]{
+  --ai-allow:#1b8f51;
+  --ai-allow-ink:#ffffff;
+  --ai-danger-ink:#c92d25;
+  --ai-warn-ink:#a86606;
+  --ai-code-bg:rgba(0,0,0,.04);
+  --ai-code-line:rgba(0,0,0,.08);
+  --ai-ghost-bg:rgba(0,0,0,.045);
+  --ai-ghost-hover:rgba(0,0,0,.085);
+  --ai-ghost-line:rgba(0,0,0,.11);
+}
 
 /* ---- state colour on the pill's outline (vector contour, the default) ---- */
 body[data-island="running"] #pillContour path#pillContourStroke{stroke:var(--ai-running);stroke-opacity:.85}
 body[data-island="error"] #pillContour path#pillContourStroke{stroke:var(--ai-error);stroke-opacity:.95}
-body[data-island="attention"] #pillContour path#pillContourStroke{stroke:var(--ai-attention);stroke-opacity:.6}
+body[data-island="attention"] #pillContour path#pillContourStroke{stroke:var(--ai-attention);stroke-opacity:.65}
 /* …and on the CSS border when the contour is off (anti-aliasing "off"/"subpixel") */
 body:not(.contour-ready)[data-island="running"] #pill{border-color:var(--ai-running)}
 body:not(.contour-ready)[data-island="error"] #pill{border-color:var(--ai-error)}
@@ -17,14 +42,14 @@ body.folded[data-island="attention"] #rest{border-color:var(--ai-attention)}
 
 /* ---- snake border: a bright segment running round the contour while an approval waits ----
    Only animated under body.ai-approval, so an idle notch costs nothing. */
-#aiSnake{fill:none;stroke:var(--ai-attention);stroke-width:calc(var(--edge-w) * 2.2);stroke-linecap:round;
+#aiSnake{fill:none;stroke:var(--ai-attention);stroke-width:calc(var(--edge-w) * 2.15);stroke-linecap:round;
   stroke-dasharray:22 78;stroke-dashoffset:0;opacity:0;pointer-events:none;
-  filter:drop-shadow(0 0 2px var(--ai-attention))}
-body.ai-approval #aiSnake{opacity:1;animation:ai-snake 1.6s linear infinite}
+  filter:drop-shadow(0 0 2.5px color-mix(in srgb,var(--ai-attention) 85%,transparent))}
+body.ai-approval #aiSnake{opacity:1;animation:ai-snake 1.7s linear infinite}
 @keyframes ai-snake{to{stroke-dashoffset:-100}}
 /* without the vector contour: a pulsing glow on the pill instead */
-body.ai-approval:not(.contour-ready) #pill{animation:ai-pulse 1.2s ease-in-out infinite}
-body.folded.ai-approval #rest{animation:ai-pulse 1.2s ease-in-out infinite}
+body.ai-approval:not(.contour-ready) #pill{animation:ai-pulse 1.3s ease-in-out infinite}
+body.folded.ai-approval #rest{animation:ai-pulse 1.3s ease-in-out infinite}
 @keyframes ai-pulse{50%{box-shadow:0 0 10px 2px var(--ai-attention)}}
 @media (prefers-reduced-motion:reduce){
   body.ai-approval #aiSnake{animation:none;stroke-dasharray:none}
@@ -33,43 +58,72 @@ body.folded.ai-approval #rest{animation:ai-pulse 1.2s ease-in-out infinite}
 
 /* ---- unread badge (and "!" for an error) ---- */
 #aiBadge{position:absolute;z-index:20;display:none;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;
-  transform:translate(-50%,-50%);border-radius:8px;background:var(--ai-error);color:#fff;
-  font:600 10px/16px -apple-system,"Segoe UI",sans-serif;text-align:center;pointer-events:none;
-  box-shadow:0 0 0 1.5px var(--pill)}
+  transform:translate(-50%,-50%);border-radius:99px;background:var(--ai-error);color:#fff;
+  font:600 10px/16px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums;
+  text-align:center;pointer-events:none;box-shadow:0 0 0 1.75px var(--pill),0 2px 5px rgba(0,0,0,.35)}
 #aiBadge.show{display:block}
-#aiBadge.alert{font-weight:800}
+#aiBadge.alert{font-weight:700}
 
 /* ---- approval section at the top of the card ---- */
-#card .ai-appr{margin:-4px -4px 12px;padding:10px;border-radius:12px;border:1px solid var(--ai-attention);
-  background:color-mix(in srgb,var(--ai-attention) 8%,transparent)}
-#card .ai-appr.danger{border-color:var(--ai-error);background:color-mix(in srgb,var(--ai-error) 10%,transparent)}
-.ai-appr-head{display:flex;gap:6px;align-items:baseline;font-size:11px;margin-bottom:4px}
-.ai-appr-count{font-weight:700;color:var(--ai-attention);white-space:nowrap}
-.ai-appr.danger .ai-appr-count{color:var(--ai-error)}
-.ai-appr-title{opacity:.7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ai-appr-tool{font-size:11px;opacity:.8;margin-bottom:4px}
-.ai-appr-tool b{color:var(--ai-error)}
-.ai-appr-sum,.ai-appr-detail pre{margin:0;font:11px/1.4 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all;
-  max-height:84px;overflow:auto;padding:6px;border-radius:6px;background:var(--card-line)}
-.ai-appr-sub{font-size:11px;opacity:.65;margin-top:4px}
-.ai-appr-detail{margin-top:6px;font-size:11px}
-.ai-appr-detail summary{cursor:pointer;opacity:.7}
-.ai-appr-detail pre{max-height:160px;margin-top:4px}
-.ai-appr-btns{display:flex;gap:6px;margin-top:8px}
-.ai-btn{flex:1;min-width:0;padding:6px 4px;border:0;border-radius:8px;font:600 11px -apple-system,"Segoe UI",sans-serif;cursor:pointer;
-  color:#fff;background:#3a3a3c}
-.ai-btn.allow{background:#30D158;color:#00210c}
-.ai-btn.remember{background:#248a3d}
-.ai-btn.deny{background:var(--ai-error)}
-.ai-btn.more{flex:0 0 26px}
-.ai-btn:disabled{opacity:.45;cursor:default}
-.ai-appr-reasons{display:none;flex-wrap:wrap;gap:4px;margin-top:6px}
+#card .ai-appr{margin:-4px -4px 12px;padding:10px 10px 9px;border-radius:11px;
+  border:1px solid color-mix(in srgb,var(--ai-attention) 40%,var(--card-line));
+  background:linear-gradient(180deg,color-mix(in srgb,var(--ai-attention) 10%,transparent) 0%,color-mix(in srgb,var(--ai-attention) 4%,transparent) 100%)}
+#card .ai-appr.danger{border-color:color-mix(in srgb,var(--ai-error) 46%,var(--card-line));
+  background:linear-gradient(180deg,color-mix(in srgb,var(--ai-error) 12%,transparent) 0%,color-mix(in srgb,var(--ai-error) 4%,transparent) 100%)}
+
+.ai-appr-head{display:flex;gap:6px;align-items:center;font-size:11px;margin-bottom:5px}
+.ai-appr-count{font-weight:600;color:var(--ai-warn-ink,var(--ai-attention));white-space:nowrap;font-variant-numeric:tabular-nums;
+  padding:1px 6px;border-radius:99px;background:color-mix(in srgb,var(--ai-attention) 14%,transparent)}
+.ai-appr.danger .ai-appr-count{color:var(--ai-danger-ink,var(--ai-error));background:color-mix(in srgb,var(--ai-error) 15%,transparent)}
+.ai-appr-title{color:var(--ink-dim);font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.ai-appr-tool{font-size:11.5px;font-weight:500;color:var(--ink-2);margin-bottom:6px;display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.ai-appr-tool b{color:var(--ai-danger-ink,var(--ai-error));font-weight:600}
+
+.ai-appr-sum,.ai-appr-detail pre{margin:0;font:11px/1.48 "JetBrains Mono","Cascadia Mono",Consolas,ui-monospace,monospace;
+  white-space:pre-wrap;word-break:normal;overflow-wrap:anywhere;max-height:84px;overflow:auto;padding:7px 8px;border-radius:7px;
+  background:var(--ai-code-bg);border:1px solid var(--ai-code-line);color:var(--ink-2)}
+.ai-appr-sub{font-size:11px;color:var(--ink-3);margin-top:5px;line-height:1.45}
+
+.ai-appr-detail{margin-top:6px;font-size:11px;color:var(--ink-dim)}
+.ai-appr-detail summary{cursor:pointer;user-select:none;transition:color .12s ease}
+.ai-appr-detail summary:hover{color:var(--ink-2)}
+.ai-appr-detail pre{max-height:150px;margin-top:5px}
+
+/* Button hierarchy: Row 1 = Allow + Deny + More (compact 28px); Row 2 = full-width Always Allow when present */
+.ai-appr-btns{display:grid;grid-template-columns:1fr 1fr 28px;gap:6px;margin-top:9px}
+.ai-btn{height:28px;min-width:0;padding:0 8px;border-radius:7px;border:1px solid transparent;
+  font:500 11.5px/1 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;cursor:pointer;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  color:var(--ink);background:var(--ai-ghost-bg);
+  transition:background .12s ease,border-color .12s ease,filter .12s ease,transform 80ms ease}
+.ai-btn:active:not(:disabled){transform:translateY(.5px)}
+.ai-btn.allow{order:1;background:var(--ai-allow);color:var(--ai-allow-ink);font-weight:600;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.18)}
+.ai-btn.allow:hover:not(:disabled){filter:brightness(1.07)}
+.ai-btn.deny{order:2;background:color-mix(in srgb,var(--ai-error) 15%,transparent);
+  border-color:color-mix(in srgb,var(--ai-error) 44%,transparent);color:var(--ai-danger-ink,var(--ai-error));font-weight:600}
+.ai-btn.deny:hover:not(:disabled){background:var(--ai-error);border-color:transparent;color:#fff}
+.ai-btn.more{order:3;padding:0;background:var(--ai-ghost-bg);border-color:var(--ai-ghost-line);color:var(--ink-3)}
+.ai-btn.more:hover:not(:disabled){background:var(--ai-ghost-hover);color:var(--ink)}
+.ai-btn.remember{order:4;grid-column:1 / -1;height:25px;font-size:11px;
+  background:color-mix(in srgb,var(--ai-allow) 10%,transparent);
+  border-color:color-mix(in srgb,var(--ai-allow) 32%,transparent);
+  color:var(--ai-allow)}
+.ai-btn.remember:hover:not(:disabled){background:color-mix(in srgb,var(--ai-allow) 18%,transparent);
+  border-color:color-mix(in srgb,var(--ai-allow) 52%,transparent)}
+.ai-btn:disabled{opacity:.42;cursor:default}
+
+.ai-appr-reasons{display:none;flex-wrap:wrap;gap:5px;margin-top:7px}
 .ai-appr.reasons-open .ai-appr-reasons{display:flex}
-.ai-chip{padding:3px 8px;border-radius:10px;border:1px solid var(--card-line);background:transparent;color:inherit;
-  font:11px -apple-system,"Segoe UI",sans-serif;cursor:pointer}
-.ai-chip:disabled{opacity:.45}
-.ai-appr-left{margin-top:6px;font-size:10px;opacity:.55}
-.ai-appr-msg{font-size:11px;color:var(--ai-error)}
+.ai-chip{padding:3px 8px;border-radius:99px;border:1px solid var(--ai-ghost-line);background:var(--ai-ghost-bg);
+  color:var(--ink-2);font:500 10.5px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;cursor:pointer;
+  transition:background .12s ease,border-color .12s ease,color .12s ease}
+.ai-chip:hover:not(:disabled){background:var(--ai-ghost-hover);border-color:color-mix(in srgb,var(--ai-error) 44%,transparent);color:var(--ink)}
+.ai-chip:disabled{opacity:.42}
+
+.ai-appr-left{margin-top:7px;font-size:10px;color:var(--ink-dim);font-variant-numeric:tabular-nums}
+.ai-appr-msg{margin-top:4px;font-size:11px;color:var(--ai-error)}
 .ai-appr-msg:empty{display:none}
 
 /* ---- ring spacing ----
@@ -83,15 +137,18 @@ body.folded.ai-approval #rest{animation:ai-pulse 1.2s ease-in-out infinite}
 
 /* ---- relay account-pool rings: healthy/total inside the ring while the pointer is on it ---- */
 .ringwrap .ai-health{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
-  font:700 11px/1 ui-monospace,Consolas,monospace;letter-spacing:-.3px;opacity:0;pointer-events:none;transition:opacity .15s ease}
+  font:700 11px/1 "JetBrains Mono","Cascadia Mono",Consolas,ui-monospace,monospace;font-variant-numeric:tabular-nums;
+  letter-spacing:-.3px;opacity:0;pointer-events:none;transition:opacity .15s ease}
 .ringwrap:hover .ai-health{opacity:1}
 .ringwrap:has(.ai-health):hover .glyph{opacity:0;transition:opacity .15s ease}
-.ai-health[data-tone="good"]{color:#30D158}
+.ai-health[data-tone="good"]{color:#34c77b}
 .ai-health[data-tone="warn"]{color:var(--ai-attention)}
 .ai-health[data-tone="bad"]{color:var(--ai-error)}
+:root[data-theme="light"] .ai-health[data-tone="good"]{color:#198a4f}
 
 /* ---- the unread badge again, above the AI it is about (top-right of its ring) ---- */
-.ringwrap .ai-ring-badge{position:absolute;top:-4px;right:-6px;z-index:3;min-width:15px;height:15px;padding:0 3px;box-sizing:border-box;
-  border-radius:8px;background:var(--ai-error);color:#fff;font:700 9.5px/15px -apple-system,"Segoe UI",sans-serif;text-align:center;
-  pointer-events:none;box-shadow:0 0 0 1.5px var(--pill)}
+.ringwrap .ai-ring-badge{position:absolute;top:-4px;right:-6px;z-index:3;min-width:15px;height:15px;padding:0 3.5px;box-sizing:border-box;
+  border-radius:99px;background:var(--ai-error);color:#fff;
+  font:700 9.5px/15px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums;
+  text-align:center;pointer-events:none;box-shadow:0 0 0 1.5px var(--pill),0 1px 4px rgba(0,0,0,.35)}
 .ringwrap .ai-ring-badge.alert{font-weight:800}

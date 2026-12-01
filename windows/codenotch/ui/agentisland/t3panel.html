@@ -5,54 +5,8 @@
 <title>VPS</title>
 <!-- [agentisland] The VPS picker floating on the right of the t3 window (its own webview, so the
      t3 page itself never gets our commands). Pick a VPS: its t3 opens in the window. -->
-<style>
-  :root{color-scheme:light dark;--bg:#151517;--panel:#1b1b1e;--hover:#26262b;--fg:#ececf1;--dim:#8d8d96;--line:#2c2c32;--acc:#0A84FF;--ok:#30D158;--bad:#FF453A;--warn:#FFB340;--sel:rgba(10,132,255,.18)}
-  @media (prefers-color-scheme:light){:root{--bg:#ffffff;--panel:#ffffff;--hover:#f2f2f5;--fg:#1c1c1e;--dim:#6b6b73;--line:#e2e2e8;--sel:rgba(10,132,255,.10)}}
-  *{box-sizing:border-box}
-  [hidden]{display:none!important}
-  html,body{margin:0;height:100%;background:var(--panel);color:var(--fg);font:12.5px -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;overflow:hidden;user-select:none}
-  button{font:inherit;color:inherit;cursor:pointer}
-  #open{height:100%;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;overflow:hidden}
-  header{display:flex;align-items:center;gap:6px;padding:10px 10px 8px 12px}
-  header h1{margin:0;font-size:12.5px;font-weight:650;flex:1}
-  header .sum{font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
-  .icon{width:24px;height:24px;border:0;border-radius:6px;background:transparent;color:var(--dim);display:inline-flex;align-items:center;justify-content:center}
-  .icon:hover{background:var(--hover);color:var(--fg)}
-  .icon svg{width:14px;height:14px}
-  #filter{margin:0 10px 6px;padding:5px 8px;border-radius:7px;border:1px solid var(--line);background:transparent;color:var(--fg);font:inherit;outline:none}
-  #filter:focus{border-color:var(--acc)}
-  #list{flex:1;overflow:auto;padding:2px 6px 6px}
-  .sec{padding:8px 6px 3px;font-size:10.5px;letter-spacing:.04em;color:var(--dim)}
-  .row{display:flex;align-items:center;gap:8px;width:100%;padding:6px 6px;border:0;border-radius:7px;background:transparent;text-align:left}
-  .row:hover{background:var(--hover)}
-  .row.cur{background:var(--sel)}
-  .row .dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--dim);opacity:.4}
-  .row .dot.up{background:var(--ok);opacity:1} .row .dot.down{background:var(--bad);opacity:.8}
-  .row .nm{flex:1;min-width:0}
-  .row .a{display:block;font-weight:560;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .row .h{display:block;font-size:10.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .row .tag{font-size:10px;padding:1px 6px;border-radius:9px;color:var(--dim);border:1px solid var(--line);flex:none}
-  .row .tag.cur{color:var(--acc);border-color:var(--acc)}
-  .row .tag.run{color:var(--acc);border-color:transparent}
-  .row.off{opacity:.55}
-  footer{border-top:1px solid var(--line);padding:8px 10px 10px;min-height:42px}
-  #msg{line-height:1.5;color:var(--dim);word-break:break-word}
-  #msg.run{color:var(--acc)} #msg.bad{color:var(--bad)} #msg.ok{color:var(--ok)}
-  #help{margin-top:6px}
-  #help code{display:block;margin-top:4px;padding:5px 7px;border-radius:6px;border:1px solid var(--line);font:10.5px ui-monospace,Consolas,monospace;cursor:copy;user-select:text;word-break:break-all}
-  #install-btn{margin-top:2px;padding:4px 10px;border-radius:6px;border:1px solid var(--acc);background:var(--acc);color:#fff;font-size:11.5px}
-  #install-btn:hover{filter:brightness(1.08)}
-  #help .or{margin-top:7px;font-size:10.5px;color:var(--dim)}
-  .acts{display:flex;gap:6px;margin-top:7px}
-  .acts button{padding:3px 9px;border-radius:6px;border:1px solid var(--line);background:transparent;font-size:11px}
-  .acts button:hover{border-color:var(--acc);color:var(--acc)}
-  .spin{display:inline-block;width:9px;height:9px;margin-right:6px;border:1.5px solid currentColor;border-right-color:transparent;border-radius:50%;animation:r .8s linear infinite;vertical-align:-1px}
-  @keyframes r{to{transform:rotate(360deg)}}
-  #folded{width:100%;height:100%;border:1px solid var(--line);border-radius:12px;background:var(--panel);display:flex;align-items:center;justify-content:center;position:relative}
-  #folded:hover{background:var(--hover)}
-  #folded svg{width:18px;height:18px;color:var(--fg)}
-  #folded .dot{position:absolute;right:9px;top:9px;width:7px;height:7px;border-radius:50%;background:var(--ok)}
-</style>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="t3panel.css">
 </head>
 <body>
 <section id="open">
@@ -65,7 +19,7 @@
   <div id="list"></div>
   <footer>
     <div id="msg">点一台 VPS，在左边打开它的 t3。</div>
-    <div id="help" hidden><button id="install-btn" class="pri" title="本机从 GitHub 下载官方 release（约 180 MB，核对 SHA256）后用 scp 传过去，装到 ~/.t3，不需要 root">一键安装 t3</button><div class="or">或在那台 VPS 上自己执行：</div><code id="install" title="点击复制">curl -fsSL https://t3.codes/install.sh | sh</code></div>
+    <div id="help" hidden><button id="install-btn" class="pri" title="本机从 GitHub 下载官方 release（约 180 MB，核对 SHA256）后用 scp 传过去，装到 ~/.t3，不需要 root">一键安装 t3</button><div class="or">或在那台 VPS 上自己执行：</div><code id="install" title="点击复制">curl -fsSL https://t3.codes/install.sh&nbsp;|&nbsp;sh</code></div>
     <div class="acts" id="acts" hidden><button id="repair" title="配对过期或在 t3 里被撤销时用">重新配对</button><button id="retry">重试</button></div>
   </footer>
 </section>

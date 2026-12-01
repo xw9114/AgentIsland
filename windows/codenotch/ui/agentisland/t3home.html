@@ -4,24 +4,142 @@
 <meta charset="utf-8">
 <title>多 Agent</title>
 <!-- [agentisland] What the t3 window shows before a VPS is picked, and while one connects. -->
+<link rel="stylesheet" href="tokens.css">
 <style>
-  :root{color-scheme:light dark;--bg:#0b0b0c;--fg:#ececf1;--dim:#8d8d96;--line:#26262b;--acc:#0A84FF;--bad:#FF453A}
-  @media (prefers-color-scheme:light){:root{--bg:#fafafa;--fg:#1c1c1e;--dim:#6b6b73;--line:#e4e4e9}}
-  html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
-  main{height:100%;display:flex;align-items:center;justify-content:center;padding:0 300px 0 32px;box-sizing:border-box}
-  .card{max-width:460px}
-  h1{font-size:22px;margin:0 0 10px;font-weight:650;letter-spacing:-.01em}
-  p{margin:0 0 10px;color:var(--dim);line-height:1.65}
-  ol{margin:14px 0 0;padding-left:20px;color:var(--dim);line-height:1.9}
-  code{font:12px ui-monospace,Consolas,monospace;padding:1px 6px;border-radius:5px;border:1px solid var(--line)}
-  #state{margin-top:18px;font-size:13px;min-height:20px}
-  #state.run{color:var(--acc)} #state.bad{color:var(--bad)}
-  .spin{display:inline-block;width:10px;height:10px;margin-right:8px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:r .8s linear infinite;vertical-align:-1px}
-  @keyframes r{to{transform:rotate(360deg)}}
+  main {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    padding: 40px clamp(40px, 24vw, 300px) 40px clamp(36px, 8vw, 96px);
+  }
+  .card {
+    max-width: 480px;
+    width: 100%;
+  }
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+    margin-bottom: 14px;
+  }
+  .eyebrow::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  h1 {
+    font-size: 21px;
+    line-height: 1.3;
+    margin: 0 0 10px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--ink-primary);
+  }
+  p {
+    margin: 0;
+    font-size: 13.5px;
+    color: var(--ink-secondary);
+    line-height: 1.65;
+  }
+  p b {
+    color: var(--ink-primary);
+    font-weight: 600;
+  }
+  ol {
+    margin: 22px 0 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: step;
+    border-top: 1px solid var(--border-subtle);
+  }
+  li {
+    counter-increment: step;
+    position: relative;
+    padding: 12px 0 12px 34px;
+    border-bottom: 1px solid var(--border-subtle);
+    font-size: 13px;
+    color: var(--ink-secondary);
+    line-height: 1.6;
+  }
+  li::before {
+    content: counter(step);
+    position: absolute;
+    left: 0;
+    top: 13px;
+    width: 20px;
+    height: 20px;
+    border-radius: var(--radius-xs);
+    border: 1px solid var(--border-default);
+    background: var(--surface-base);
+    color: var(--ink-primary);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 18px;
+    text-align: center;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    padding: 1px 6px;
+    border-radius: var(--radius-xs);
+    background: var(--surface-raised);
+    border: 1px solid var(--border-subtle);
+    color: var(--ink-primary);
+  }
+  #state {
+    margin-top: 20px;
+    font-size: 12.5px;
+    min-height: 36px;
+    display: flex;
+    align-items: center;
+  }
+  #state:empty {
+    visibility: hidden;
+  }
+  #state.run,
+  #state.bad {
+    padding: 8px 12px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+  }
+  #state.run {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+  #state.bad {
+    color: var(--status-bad);
+    background: var(--status-bad-soft);
+    border-color: color-mix(in srgb, var(--status-bad) 30%, transparent);
+  }
+  .spin {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    margin-right: 9px;
+    flex: none;
+    border: 1.75px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: r 0.75s linear infinite;
+  }
+  @keyframes r {
+    to { transform: rotate(360deg); }
+  }
 </style>
 </head>
 <body>
 <main><div class="card">
+  <div class="eyebrow">T3CODE · REMOTE WORKSPACE</div>
   <h1>在 VPS 上用 t3code 指挥多个 AI</h1>
   <p>这里显示的是 VPS 上运行的 <b>t3code</b> 原版界面：子 agent、委派、并行线程、worktree 和审批都由它提供。</p>
   <ol>

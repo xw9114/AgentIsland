@@ -1,0 +1,189 @@
+/* [agentisland] Shared design tokens & base primitives for AgentIsland windows
+ * (console.html, t3panel.html, t3home.html, reason.html).
+ *
+ * Visual direction: quiet precision desktop instrument (inspired by Zed, Linear, Raycast & Geist).
+ * Depth comes from luminance stacking and translucent 1px hairlines rather than heavy shadows or
+ * loud gradients. Supports dark and light system themes equally.
+ */
+
+:root {
+  color-scheme: dark light;
+
+  /* Typography */
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+
+  /* Surface hierarchy (dark default — deep graphite, never muddy gray or harsh pure black) */
+  --surface-canvas: #0e0f12;
+  --surface-base: #131519;
+  --surface-raised: #191c22;
+  --surface-hover: #21252d;
+  --surface-active: #282d37;
+  --surface-overlay: #171a20;
+  --surface-input: #0f1115;
+  --surface-code: #0b0c0f;
+
+  /* Ink hierarchy */
+  --ink-primary: #eceef2;
+  --ink-secondary: #a1a7b3;
+  --ink-muted: #6e7482;
+  --ink-on-accent: #ffffff;
+
+  /* Translucent hairline borders */
+  --border-subtle: rgba(255, 255, 255, 0.065);
+  --border-default: rgba(255, 255, 255, 0.105);
+  --border-strong: rgba(255, 255, 255, 0.18);
+  --border-highlight: rgba(255, 255, 255, 0.05);
+
+  /* Accent (restrained slate-cobalt — calm, engineered, high legibility) */
+  --accent: #5e8bff;
+  --accent-hover: #749cff;
+  --accent-soft: rgba(94, 139, 255, 0.14);
+  --accent-soft-strong: rgba(94, 139, 255, 0.22);
+  --accent-border: rgba(94, 139, 255, 0.42);
+  --focus-ring: rgba(94, 139, 255, 0.36);
+
+  /* Semantic statuses (calibrated for dark surfaces) */
+  --status-ok: #34c77b;
+  --status-ok-soft: rgba(52, 199, 123, 0.13);
+  --status-warn: #e8a838;
+  --status-warn-soft: rgba(232, 168, 56, 0.13);
+  --status-bad: #ee5d54;
+  --status-bad-soft: rgba(238, 93, 84, 0.13);
+
+  /* Elevation & radii (restrained, tool-grade) */
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.42), 0 0 0 1px var(--border-default);
+  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.56), 0 0 0 1px var(--border-default);
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-fast: 120ms;
+  --t-base: 180ms;
+
+  /* Legacy alias bridge (keeps any external/dynamic references aligned) */
+  --bg: var(--surface-canvas);
+  --panel: var(--surface-base);
+  --panel2: var(--surface-raised);
+  --fg: var(--ink-primary);
+  --dim: var(--ink-secondary);
+  --line: var(--border-default);
+  --acc: var(--accent);
+  --ok: var(--status-ok);
+  --bad: var(--status-bad);
+  --warn: var(--status-warn);
+  --sel: var(--accent-soft);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --surface-canvas: #f5f5f3;
+    --surface-base: #fbfbfa;
+    --surface-raised: #ffffff;
+    --surface-hover: #efefec;
+    --surface-active: #e6e6e1;
+    --surface-overlay: #ffffff;
+    --surface-input: #ffffff;
+    --surface-code: #f1f2f5;
+
+    --ink-primary: #17181c;
+    --ink-secondary: #5a5f6b;
+    --ink-muted: #868b96;
+    --ink-on-accent: #ffffff;
+
+    --border-subtle: rgba(18, 20, 26, 0.075);
+    --border-default: rgba(18, 20, 26, 0.125);
+    --border-strong: rgba(18, 20, 26, 0.22);
+    --border-highlight: rgba(255, 255, 255, 0.7);
+
+    --accent: #2f64e8;
+    --accent-hover: #2454cc;
+    --accent-soft: rgba(47, 100, 232, 0.1);
+    --accent-soft-strong: rgba(47, 100, 232, 0.16);
+    --accent-border: rgba(47, 100, 232, 0.36);
+    --focus-ring: rgba(47, 100, 232, 0.28);
+
+    --status-ok: #198a4f;
+    --status-ok-soft: rgba(25, 138, 79, 0.1);
+    --status-warn: #b8730c;
+    --status-warn-soft: rgba(184, 115, 12, 0.1);
+    --status-bad: #cf342b;
+    --status-bad-soft: rgba(207, 52, 43, 0.09);
+
+    --shadow-sm: 0 1px 4px rgba(18, 20, 26, 0.08);
+    --shadow-md: 0 8px 24px rgba(18, 20, 26, 0.12), 0 0 0 1px var(--border-default);
+    --shadow-lg: 0 18px 44px rgba(18, 20, 26, 0.16), 0 0 0 1px var(--border-default);
+  }
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--surface-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button, select, input, textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+/* Subtle native-like scrollbars */
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--ink-muted) 32%, transparent);
+  border-radius: 99px;
+  border: 2.5px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--ink-muted) 56%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
