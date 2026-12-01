@@ -11,6 +11,16 @@ const look = (over) => ({ at: NOW - 60_000, data: { alias: 'x', load: [0.42, 0.3
 test('rows follow the stars, skipping VPSes gone from the config', () => {
   const rows = D.dockRows(['sg', 'gone', 'cn'], hosts, {}, {}, [], {}, NOW);
   assert.deepEqual(rows.map(r => r.alias), ['sg', 'cn'], 'star order, not config order');
+  assert.ok(rows.every(r => r.starred));
+});
+
+test('with nothing starred the dock shows every VPS, so it is useful before any setup', () => {
+  for (const none of [[], null, ['gone']]) {
+    const rows = D.dockRows(none, hosts, {}, {}, [], {}, NOW);
+    assert.deepEqual(rows.map(r => r.alias), ['cn', 'sg', 'jp', 'us'], 'config order');
+    assert.ok(rows.every(r => !r.starred));
+  }
+  assert.deepEqual(D.dueLooks(D.dockRows([], hosts, {}, {}, [], {}, NOW), NOW), [], 'no ssh look for a VPS nobody starred');
 });
 
 test('a row reads reachability, the last look and this app\'s chats', () => {
@@ -50,13 +60,14 @@ test('a look tells how many agents run when no chat of ours does', () => {
 
 test('looks fall due every five minutes, never for an offline VPS', () => {
   const rows = [
-    { alias: 'a', state: 'up', lookedAt: null },
-    { alias: 'b', state: 'up', lookedAt: NOW - D.LOOK_MS },
-    { alias: 'c', state: 'up', lookedAt: NOW - 60_000 },
-    { alias: 'd', state: 'down', lookedAt: null },
-    { alias: 'e', state: 'err', lookedAt: NOW - D.LOOK_MS - 1 },
+    { alias: 'a', starred: true, state: 'up', lookedAt: null },
+    { alias: 'b', starred: true, state: 'up', lookedAt: NOW - D.LOOK_MS },
+    { alias: 'c', starred: true, state: 'up', lookedAt: NOW - 60_000 },
+    { alias: 'd', starred: true, state: 'down', lookedAt: null },
+    { alias: 'e', starred: true, state: 'err', lookedAt: NOW - D.LOOK_MS - 1 },
+    { alias: 'f', starred: false, state: 'up', lookedAt: null },
   ];
-  assert.deepEqual(D.dueLooks(rows, NOW), ['a', 'b', 'e']);
+  assert.deepEqual(D.dueLooks(rows, NOW), ['a', 'b', 'e'], 'unstarred f is never looked at');
 });
 
 test('small texts', () => {

@@ -1,5 +1,6 @@
 //! The VPS dock: a small always-on-top window on the right edge of the screen showing the starred
-//! VPSes (docs/agentisland/vps-agents.md 4.8). Folded it is a column of dots; under the cursor, or
+//! VPSes, or every VPS while none is starred (docs/agentisland/vps-agents.md 4.8). It is there from
+//! the start: no star or setting is needed to see it. Folded it is a column of dots; under the cursor, or
 //! pinned, it opens to one card per VPS. The page measures what it shows and asks for exactly that
 //! size (`dc_vpsdock_fit`), so the whole window is "hot": no click-through, and the cursor is
 //! watched from here because WebView2's mouseleave is unreliable in a window that does not take
@@ -33,14 +34,15 @@ fn work_area(app: &AppHandle) -> Option<(Rect, f64)> {
     Some(((a.position.x, a.position.y, a.size.width, a.size.height), m.scale_factor()))
 }
 
+/// Hidden by the dock's own × until the app starts again; only Settings turns it off for good.
+static HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn wanted(app: &AppHandle) -> bool {
-    let st = app.state::<AppState>();
-    let cfg = st.cfg.lock().unwrap();
-    cfg.vps_dock && !cfg.vps_starred.is_empty()
+    app.state::<AppState>().cfg.lock().unwrap().vps_dock && !HIDDEN.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Opens or closes the dock to match the settings (dock on, any VPS starred). Called at start-up,
-/// and whenever a star or the setting changes.
+/// Opens or closes the dock to match the setting (and the × of this run). Called at start-up and
+/// whenever the setting changes.
 pub fn sync(app: &AppHandle) {
     let want = wanted(app);
     let open = app.get_webview_window(DOCK).is_some();
@@ -110,10 +112,11 @@ pub fn dc_vpsdock_fit(app: AppHandle, width: f64, height: f64) -> Result<(), Str
     Ok(())
 }
 
-/// The dock's own × : off until switched on again in Settings.
+/// The dock's own × : out of the way until the app starts again (Settings turns it off for good).
 #[tauri::command]
-pub fn dc_vpsdock_hide(app: AppHandle) -> Result<(), String> {
-    set_enabled(&app, false)
+pub fn dc_vpsdock_hide(app: AppHandle) {
+    HIDDEN.store(true, std::sync::atomic::Ordering::Relaxed);
+    sync(&app);
 }
 
 /// Settings → VPS & AI: the dock on or off.
@@ -128,6 +131,8 @@ pub fn dc_vpsdock_get(app: AppHandle) -> bool {
 }
 
 fn set_enabled(app: &AppHandle, on: bool) -> Result<(), String> {
+    // Switching it on in Settings brings it back now, even after a × this run
+    HIDDEN.store(false, std::sync::atomic::Ordering::Relaxed);
     {
         let st = app.state::<AppState>();
         let mut cfg = st.cfg.lock().unwrap();

@@ -22,13 +22,17 @@
   }
 
   /**
-   * One row per starred VPS still in the config, in star order: reachability, the last look
+   * One row per starred VPS still in the config, in star order — or, while none is starred, one per
+   * VPS in config order, so the dock is useful before any setup. `starred` on each row: only those
+   * get the 5-minute ssh look; the rest show what a port check tells. Reachability, the last look
    * (load, memory, disk, agents running there), and this app's chats there (running, or how the
    * latest one ended if that was recent). `ended`: chat id → {ok, at} heard from dc://chat.
    */
   function dockRows(starred, hosts, reach, views, chats, ended, now) {
     const known = new Set((hosts || []).map(h => h.alias));
-    return (starred || []).filter(a => known.has(a)).map(alias => {
+    const stars = (starred || []).filter(a => known.has(a));
+    const shown = stars.length ? stars : (hosts || []).map(h => h.alias);
+    return shown.map(alias => {
       const r = (reach || {})[alias];
       const v = (views || {})[alias];
       const look = v && v.data ? v.data : null;
@@ -43,7 +47,7 @@
       // Offline only when the port check says so; a failed look on an open port is "error"
       const state = r && r.state === 'down' ? 'down' : v && v.error ? 'err' : r && r.state === 'up' ? 'up' : 'unknown';
       return {
-        alias, state, ms: r && r.ms != null ? r.ms : null,
+        alias, starred: stars.includes(alias), state, ms: r && r.ms != null ? r.ms : null,
         facts: look ? { load: look.load && look.load.length ? look.load[0] : null, mem: pct(look.mem), disk: pct(look.disk) } : null,
         agents: look ? (look.procs || []).filter(p => p.kind !== 't3').length : null,
         running: running.length,
@@ -74,9 +78,9 @@
     return '';
   }
 
-  /** Which starred VPSes are due a look: never looked at, failed, or older than LOOK_MS. */
+  /** Which starred VPSes are due a look (the others are never logged into from here). */
   function dueLooks(rows, now, every) {
-    return rows.filter(r => r.state !== 'down' && (r.lookedAt == null || now - r.lookedAt >= (every || LOOK_MS))).map(r => r.alias);
+    return rows.filter(r => r.starred && r.state !== 'down' && (r.lookedAt == null || now - r.lookedAt >= (every || LOOK_MS))).map(r => r.alias);
   }
 
   const api = { dockRows, badge, factsText, lastText, dueLooks, ago, LOOK_MS };
@@ -103,6 +107,9 @@
     $('#pin').setAttribute('aria-pressed', ui.pinned ? 'true' : 'false');
     $('#pin').title = ui.pinned ? '取消固定（移开鼠标后收起）' : '固定展开';
     const list = $('#rows'); list.textContent = '';
+    // Many VPSes: the list scrolls rather than outgrowing the screen (the window cannot)
+    list.style.maxHeight = Math.max(120, screen.availHeight - 90) + 'px'; list.style.overflowY = 'auto';
+    $('#dock').dataset.mode = ui.starred.length ? 'starred' : 'all';
     const now = Date.now();
     for (const r of rows()) {
       const row = el('div', 'dk-row ' + r.state); row.dataset.alias = r.alias; row.tabIndex = 0; row.setAttribute('role', 'button');
@@ -120,6 +127,12 @@
         const l = lastText(r, now); if (l) body.appendChild(el('div', 'dk-last ' + (r.last ? r.last.state : ''), l));
         if (r.error && r.state === 'err') body.appendChild(el('div', 'dk-last bad', '读取失败'));
         row.appendChild(body);
+        // Starred right here, without the console
+        const star = el('button', 'dk-star' + (r.starred ? ' on' : ''), r.starred ? '★' : '☆'); star.dataset.act = 'star';
+        star.setAttribute('aria-pressed', r.starred ? 'true' : 'false');
+        star.title = r.starred ? '取消加星' : '加星：只显示加星的 VPS，并每 5 分钟读一次负载等详情';
+        star.onclick = ev => { ev.stopPropagation(); invoke('dc_vps_star_set', { alias: r.alias, on: !r.starred }).catch(() => {}); };
+        row.appendChild(star);
       }
       row.onclick = () => openInConsole(r.alias);
       row.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openInConsole(r.alias); } };
@@ -155,7 +168,8 @@
     item('打开 ssh 终端', 'terminal', () => invoke('dc_vps_terminal', { alias }).catch(() => {}));
     item('在 t3code 中打开', 't3', () => invoke('dc_t3_open', { alias }).catch(() => {}));
     item('立即刷新', 'look', () => look(alias, true));
-    item('取消加星', 'unstar', () => invoke('dc_vps_star_set', { alias, on: false }).catch(() => {}));
+    const starred = ui.starred.includes(alias);
+    item(starred ? '取消加星' : '加星', starred ? 'unstar' : 'star', () => invoke('dc_vps_star_set', { alias, on: !starred }).catch(() => {}));
     m.style.left = '4px'; m.style.top = Math.max(4, y - 8) + 'px';
     document.body.appendChild(m); ui.menu = m; fit();
   }
