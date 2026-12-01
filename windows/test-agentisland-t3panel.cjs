@@ -51,3 +51,14 @@ test('install errors read in Chinese', () => {
   assert.equal(P.zhT3('already installing'), '正在安装中，请稍候');
   assert.ok(P.STAGES['install-download']);
 });
+
+test('the window reopens on the VPS of last time, unless told otherwise', () => {
+  const hosts = [{ alias: 'a' }, { alias: 'b' }];
+  assert.equal(P.autoPick({ last: 'a' }, hosts, {}), 'a');
+  assert.equal(P.autoPick({ last: 'a', pick: 'b' }, hosts, {}), 'b', 'the console asked for b');
+  assert.equal(P.autoPick({ last: 'a', current: 'a' }, hosts, {}), null, 'already on screen');
+  assert.equal(P.autoPick({ last: 'a' }, hosts, { a: { state: 'down' } }), null, 'offline: wait for a click');
+  assert.equal(P.autoPick({ last: 'gone' }, hosts, {}), null, 'removed from the config');
+  assert.equal(P.autoPick({}, hosts, {}), null);
+  assert.equal(P.autoPick(null, hosts, {}), null);
+});

@@ -61,14 +61,27 @@
     return !s || [h.alias, h.hostname, h.user].some(v => String(v || '').toLowerCase().includes(s));
   }
 
-  const api = { zhT3, sortHosts, rowTag, matches, STAGES };
+  /**
+   * The VPS to connect when the window opens: one asked for from the console, else the one shown
+   * last time (unless it is offline or gone from the config); null when one is already on screen.
+   */
+  function autoPick(status, hosts, reach) {
+    if (!status) return null;
+    if (status.pick) return status.pick;
+    if (status.current || !status.last) return null;
+    if (!(hosts || []).some(h => h.alias === status.last)) return null;
+    if (((reach || {})[status.last] || {}).state === 'down') return null;
+    return status.last;
+  }
+
+  const api = { zhT3, sortHosts, rowTag, matches, autoPick, STAGES };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
 
   // ----- the page -----
   const T = window.__TAURI__;
   const invoke = (c, a) => T.core.invoke(c, a);
   const $ = s => document.querySelector(s);
-  const ui = { hosts: [], reach: {}, status: null, busy: null, last: null, query: '' };
+  const ui = { hosts: [], reach: {}, status: null, busy: null, last: null, query: '', opened: false, shownCur: null };
 
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
@@ -96,6 +109,8 @@
       if (tag) row.appendChild(el('span', 'tag ' + tag.cls, tag.text));
       row.onclick = () => connect(h.alias, false);
       list.appendChild(row);
+      // Bring the VPS on screen into view once, when it changes
+      if (ui.status && ui.status.current === h.alias && ui.shownCur !== h.alias) { ui.shownCur = h.alias; requestAnimationFrame(() => row.scrollIntoView({ block: 'nearest' })); }
     }
     if (!shown.length) list.appendChild(el('div', 'sec', ui.hosts.length ? '没有匹配的 VPS' : 'VPS 文件夹的 config 里还没有主机'));
     $('#fdot').hidden = !(ui.status && ui.status.current);
@@ -103,14 +118,24 @@
 
   async function refreshStatus() {
     try { ui.status = await invoke('dc_t3_status'); } catch (e) { /* window closing */ }
-    if (ui.status && ui.status.pick) connect(ui.status.pick, false);
+    // The first look also reopens the VPS of last time; later ones only take explicit picks
+    const pick = ui.opened ? (ui.status && ui.status.pick) : autoPick(ui.status, ui.hosts, ui.reach);
+    ui.opened = true;
+    if (pick) connect(pick, false);
     render();
   }
 
   async function load() {
     try { ui.hosts = await invoke('dc_vps_list'); } catch (e) { say('bad', zhT3(e)); }
     render();
-    invoke('dc_vps_reach').then(list => { for (const r of list || []) ui.reach[r.alias] = r; render(); }).catch(() => {});
+    const reach = invoke('dc_vps_reach').then(list => { for (const r of list || []) ui.reach[r.alias] = r; render(); }).catch(() => {});
+    // A VPS asked for from the console goes at once; the one of last time waits for the
+    // online check, so an offline one is not tried
+    if (!ui.opened) {
+      try { ui.status = await invoke('dc_t3_status'); } catch (e) { /* window closing */ }
+      if (ui.status && ui.status.pick) { ui.opened = true; connect(ui.status.pick, false); render(); return; }
+      await reach;
+    }
     refreshStatus();
   }
 
@@ -122,11 +147,14 @@
     try {
       await invoke('dc_t3_connect', { alias, repair });
       say('ok', `${alias}：已连接`);
-      $('#acts').hidden = false; $('#retry').hidden = true;
+      $('#acts').hidden = false; $('#retry').hidden = true; $('#repair').hidden = false;
     } catch (e) {
       const msg = zhT3(e);
       say('bad', `${alias}：${msg}`);
-      $('#help').hidden = !/还没装 t3/.test(msg);
+      const notInstalled = /还没装 t3/.test(msg);
+      $('#help').hidden = !notInstalled;
+      // Pairing again only helps a VPS this machine paired with before
+      $('#repair').hidden = notInstalled || !(ui.status && (ui.status.paired || []).includes(alias));
       $('#acts').hidden = false; $('#retry').hidden = false;
     } finally {
       ui.busy = null; await refreshStatus();
@@ -168,6 +196,6 @@
     }
   }
   $('#install-btn').onclick = () => install(ui.last);
-  $('#install').onclick = () => navigator.clipboard.writeText($('#install').textContent).then(() => say('ok', '安装命令已复制'));
+  $('#install').onclick = () => navigator.clipboard.writeText($('#install').textContent.replace(/\u00a0/g, ' ')).then(() => say('ok', '安装命令已复制'));
   load();
 })();

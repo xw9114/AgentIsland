@@ -167,6 +167,8 @@ pub struct Status {
     pub paired: Vec<String>,
     /// A VPS someone asked to open (from the console), once.
     pub pick: Option<String>,
+    /// The VPS shown last time.
+    pub last: Option<String>,
 }
 
 #[tauri::command]
@@ -179,6 +181,7 @@ pub fn dc_t3_status() -> Status {
         linked: map.keys().cloned().collect(),
         paired: links.hosts.iter().filter(|(_, h)| h.paired).map(|(a, _)| a.clone()).collect(),
         pick: pending().lock().unwrap().take(),
+        last: links.last.clone(),
     }
 }
 
@@ -235,6 +238,7 @@ fn connect(app: &AppHandle, alias: &str, repair: bool) -> Result<(), String> {
         t3::parse_pairing(&String::from_utf8_lossy(&o.stdout), port)?
     };
     links.hosts.insert(alias.to_string(), t3::HostLink { port, paired: true });
+    links.last = Some(alias.to_string());
     t3::save(&links_path, &links)?;
 
     let main = app.get_webview(MAIN).ok_or("the t3 window is closed")?;

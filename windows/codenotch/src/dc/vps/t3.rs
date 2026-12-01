@@ -25,6 +25,9 @@ const TIMEOUT: &str = "AGENTISLAND:TIMEOUT";
 pub struct Links {
     #[serde(default)]
     pub hosts: BTreeMap<String, HostLink>,
+    /// The VPS shown last: the window opens on it again.
+    #[serde(default)]
+    pub last: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -347,6 +350,7 @@ mod tests {
         let p = std::env::temp_dir().join(format!("agentisland-t3-{}.json", std::process::id()));
         let mut l = Links::default();
         l.hosts.insert("hk".into(), HostLink { port: 3774, paired: true });
+        l.last = Some("hk".into());
         save(&p, &l).unwrap();
         assert_eq!(load(&p), l);
         std::fs::write(&p, "not json").unwrap();
