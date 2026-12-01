@@ -581,11 +581,10 @@
     // The top pane starts in the user's own folder, the bottom one waits for a VPS (see checkReach)
     panes: [{ host: '', path: '~', listing: null, sel: new Set(), err: '' }, { host: '', path: '', listing: null, sel: new Set(), err: '' }],
     focusPane: 1,
-    chat: { id: null, state: null, agents: [], mode: 'pipeline', roles: [], rounds: 3, access: 'edit', review: false, spec: null },
     jobs: new Map(),
-    // The picked VPS (shared with the t3 window), its looks by alias {at, data | error}, the chat
-    // list they were drawn with, and the card / history choices
-    active: null, views: {}, chatList: [], viewFolded: loadFlag('agentisland.vpsViewFolded'), historyAll: false,
+    // The picked VPS (shared with the t3 window), its looks by alias {at, data | error}, and
+    // whether its card is folded
+    active: null, views: {}, viewFolded: loadFlag('agentisland.vpsViewFolded'),
     // Starred VPSes: the ones the dock on the screen's right edge shows
     starred: [],
   };
@@ -687,10 +686,10 @@
   function probe(alias, force) {
     if (ui.probes[alias] && !force && !ui.probes[alias].error) return Promise.resolve(ui.probes[alias]);
     if (probing.has(alias)) return probing.get(alias);
-    if (force) { delete ui.probes[alias]; renderSide(); renderChatSetup(); }
+    if (force) { delete ui.probes[alias]; renderSide(); }
     const p = invoke('dc_vps_probe', { alias })
       .then(r => { ui.probes[alias] = r; }, e => { ui.probes[alias] = { error: String(e), agents: [] }; })
-      .then(() => { probing.delete(alias); renderSide(); renderChatSetup(); return ui.probes[alias]; });
+      .then(() => { probing.delete(alias); renderSide(); return ui.probes[alias]; });
     probing.set(alias, p);
     return p;
   }
@@ -708,16 +707,16 @@
     const v = ui.views[alias];
     if (!force && v && v.data && Date.now() - v.at < VIEW_FRESH_MS) return Promise.resolve(v);
     if (viewing.has(alias)) return viewing.get(alias);
-    const look = Promise.all([invoke('dc_vps_snapshot', { alias }), invoke('dc_chat_list').catch(() => ui.chatList)])
-      .then(([r, list]) => {
-        ui.views[alias] = { at: Date.now(), data: r }; ui.chatList = list || [];
+    const look = invoke('dc_vps_snapshot', { alias })
+      .then(r => {
+        ui.views[alias] = { at: Date.now(), data: r };
         // The look answers a probe too: the list's chips and the chat setup need no second login
         ui.probes[alias] = { system: r.system, agents: (r.clis || []).map(c => c.name).filter(n => AGENTS[n]) };
       }, e => {
         ui.views[alias] = { at: Date.now(), error: String(e) };
         ui.probes[alias] = { error: String(e), agents: [] };
       })
-      .then(() => { viewing.delete(alias); renderSide(); renderChatSetup(); if (ui.active === alias) renderView(); return ui.views[alias]; });
+      .then(() => { viewing.delete(alias); renderSide(); if (ui.active === alias) renderView(); return ui.views[alias]; });
     viewing.set(alias, look);
     // A probe asked for meanwhile (the chat setup) waits for this look instead of logging in again
     if (!probing.has(alias)) {
@@ -739,21 +738,11 @@
     renderSide(); loadView(alias); renderView();
     if (from === 'restore') return;
 
-    // Its chat, decided before the pane moves so the pane can open that chat's folder
-    const list = await invoke('dc_chat_list').catch(() => ui.chatList);
-    if (ui.active !== alias) return; // another VPS was picked meanwhile
-    ui.chatList = list || [];
-    const follow = chatToFollow(ui.chat.spec, ui.chatList, alias);
     const i = ui.focusPane; const p = ui.panes[i];
-    // A click here always lands somewhere (as before); a pick from t3 leaves a pane already there
+    // A click here always lands in its home folder; a pick from t3 leaves a pane already there
     if (from === 'console' || p.host !== alias) {
-      const dir = follow.open ? follow.open.spec.cwd : follow.stay && ui.chat.spec ? ui.chat.spec.cwd : '~';
-      p.host = alias; p.path = dir || '~'; p.sel.clear(); renderPaneHeads(); loadPane(i);
+      p.host = alias; p.path = '~'; p.sel.clear(); renderPaneHeads(); loadPane(i);
     }
-    try {
-      if (follow.open) { toggleHistory(false); await openChat(follow.open); }
-      else if (follow.fresh && ui.chat.id) newChat(); // an unstarted chat already follows the pane
-    } catch (e) { toast(e, true); }
     renderView();
   }
 
@@ -794,7 +783,7 @@
       box.append(e, actButton('打开终端', 'terminal', () => openTerminal(alias)));
       return;
     }
-    const o = vpsOverview(v.data, ui.chatList);
+    const o = vpsOverview(v.data, []);
 
     const facts = el('dl', 'vv-facts');
     for (const [k, val] of o.facts) facts.append(el('dt', null, k), el('dd', null, val));
@@ -811,8 +800,7 @@
       const row = el('div', 'vv-proc' + (p.ours ? ' ours' : '')); row.dataset.pid = p.pid; row.dataset.kind = p.kind;
       row.title = p.cmd;
       row.append(el('span', 'vv-k', p.label), el('span', 'vv-t', p.elapsed), el('span', 'vv-cwd', p.kind === 't3' && p.port ? '端口 ' + p.port : p.cwd || ''));
-      if (p.chatId) { const b = actButton('打开对话', 'open-chat', () => focusChat(p.chatId)); b.dataset.chat = p.chatId; row.appendChild(b); }
-      else row.appendChild(el('span', 'vv-src', p.ours ? '本应用启动' : p.kind === 't3' ? '' : '外部'));
+      row.appendChild(el('span', 'vv-src', p.ours ? '本应用启动' : p.kind === 't3' ? '' : '外部'));
       procs.appendChild(row);
     }
     if (o.more) procs.appendChild(el('div', 'empty', `另有 ${o.more} 个未列出`));
@@ -836,11 +824,6 @@
     lab.append(cb, document.createTextNode(' 经本机代理访问 GitHub'));
     net.append(lab, el('span', 'vv-note', githubProxyNote(gp)));
     box.appendChild(net);
-
-    const chats = el('div', 'vv-chats');
-    chats.appendChild(el('span', null, o.chats.total ? `本机与它的对话：${o.chats.total} 个${o.chats.busy ? `，${o.chats.busy} 个运行中` : ''}` : '本机还没和它对话过'));
-    if (o.chats.total) chats.appendChild(actButton('查看', 'history', () => { ui.historyAll = false; toggleHistory(true); }));
-    box.appendChild(chats);
   }
 
   // The look stays fresh while someone watches; a run that ends changes what runs there
@@ -933,7 +916,7 @@
         const row = $(`#pane${i} .row[data-name="${CSS.escape(names[k])}"]`); if (row) row.scrollIntoView({ block: 'nearest' });
       }
     } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'a') {
-      ev.preventDefault(); p.sel = new Set(names); syncSelection(i); renderChatSetup();
+      ev.preventDefault(); p.sel = new Set(names); syncSelection(i);
     }
   }
 
@@ -977,7 +960,7 @@
     if (seq !== p.seq) return;
     p.listing = listing; p.err = err;
     if (listing) { p.path = listing.path; remember(i, p.host, listing.path); }
-    renderPaneHeads(); renderRows(i); renderChatSetup();
+    renderPaneHeads(); renderRows(i);
   }
 
   function renderRows(i) {
@@ -1012,7 +995,7 @@
       for (let k = a; k <= b; k++) p.sel.add(names[k]);
     } else { p.sel.clear(); p.sel.add(name); }
     // A click only moves highlights: rebuilding up to 2000 rows per click made big folders sluggish
-    markFocus(); syncSelection(i); renderChatSetup();
+    markFocus(); syncSelection(i);
   }
 
   function syncSelection(i) {
@@ -1152,21 +1135,13 @@
     const t = dropTarget(ev.clientX, ev.clientY);
     document.querySelectorAll('.pane.drop, .row.drop').forEach(x => x.classList.remove('drop'));
     if (t && t.pane !== drag.i) { $(`#pane${t.pane}`).classList.add('drop'); if (t.row) t.row.classList.add('drop'); }
-    $('#msg').classList.toggle('drop', overComposer(ev.clientX, ev.clientY));
   });
   window.addEventListener('pointerup', ev => {
     if (!drag) return;
     const d = drag; drag = null;
     document.querySelectorAll('.pane.drop, .row.drop').forEach(x => x.classList.remove('drop'));
-    $('#msg').classList.remove('drop');
     if (!d.ghost) return;
     d.ghost.remove();
-    // Dropped on the message box: mention the files by path instead of copying them
-    if (overComposer(ev.clientX, ev.clientY)) {
-      const from = ui.panes[d.i];
-      insertAtCursor($('#msg'), mentionText(from.host, from.listing.path, [...from.sel]));
-      return;
-    }
     const t = dropTarget(ev.clientX, ev.clientY);
     if (!t || t.pane === d.i) return;
     const from = ui.panes[d.i];
@@ -1228,424 +1203,6 @@
     if (j.status === 'done') ui.panes.forEach((p, i) => { if (p.listing && jobLandsIn(j, p.host, p.listing.path)) loadPane(i); });
   }).catch(() => {});
 
-  // ----- chat -----
-
-  function workspace() {
-    const p = ui.panes[ui.focusPane].host ? ui.panes[ui.focusPane] : ui.panes.find(x => x.host);
-    if (!p || !p.host || !p.listing) return null;
-    const files = [...p.sel].filter(n => { const e = p.listing.entries.find(x => x.name === n); return e && e.kind !== 'dir'; });
-    const dirs = [...p.sel].filter(n => { const e = p.listing.entries.find(x => x.name === n); return e && e.kind === 'dir'; });
-    // A single selected folder becomes the workspace itself
-    const cwd = dirs.length === 1 && !files.length ? joinPath(p.host, p.listing.path, dirs[0]) : p.listing.path;
-    return { host: p.host, cwd, files: dirs.length === 1 && !files.length ? [] : files };
-  }
-
-  function renderChatSetup() {
-    if (ui.chat.id) return; // the setup is locked once a chat runs
-    const ws = workspace();
-    if (!ui.chat.state) $('#log').innerHTML = hintHtml(!!ws); // the hint follows the workspace
-    const box = $('#setup'); box.textContent = '';
-    if (!ws) { box.appendChild(el('div', 'empty', '在任一栏打开一台 VPS 上的文件夹（可再选中文件），就能在那里和 AI 对话。')); return; }
-    box.appendChild(el('div', 'ws', `${ws.host}:${ws.cwd}`));
-    if (ws.files.length) box.appendChild(el('div', 'wsfiles', '重点文件：' + ws.files.join('、')));
-    const pr = ui.probes[ws.host];
-    if (!pr) { box.appendChild(el('div', 'empty', '正在检测这台 VPS 上的 AI…')); probe(ws.host); return; }
-    if (pr.error) {
-      box.appendChild(el('div', 'empty bad', '连接失败：' + zhError(pr.error)));
-      const acts = el('div', 'acts-row');
-      const t = el('button', 'btn', '打开终端'); t.onclick = () => openTerminal(ws.host);
-      const b = el('button', 'btn pri', '重试'); b.onclick = () => probe(ws.host, true);
-      // The key is not on the VPS yet: one password login puts it there
-      if (/Permission denied \(publickey/.test(pr.error)) { const k = el('button', 'btn', '用密码登录并安装公钥'); k.onclick = () => installKey(ws.host); acts.append(k); }
-      acts.append(t, b); box.appendChild(acts);
-      return;
-    }
-    if (!pr.agents.length) {
-      box.appendChild(el('div', 'empty', '这台 VPS 上没有检测到 Claude Code / Codex / Gemini CLI。可以在 VPS 上安装（并完成登录或配置 API Key）后点「重新检测」：'));
-      for (const k of Object.keys(AGENTS)) {
-        const c = el('code', 'install', AGENTS[k].install); c.title = '点击复制';
-        c.onclick = () => navigator.clipboard.writeText(AGENTS[k].install).then(() => { c.classList.add('copied'); toast('已复制，粘到终端里执行'); setTimeout(() => c.classList.remove('copied'), 1200); });
-        box.appendChild(c);
-      }
-      const acts = el('div', 'acts-row');
-      const t = el('button', 'btn', '打开终端安装'); t.onclick = () => openTerminal(ws.host);
-      const b = el('button', 'btn pri', '重新检测'); b.onclick = () => probe(ws.host, true);
-      acts.append(t, b); box.appendChild(acts);
-      return;
-    }
-    // Agents this VPS no longer offers (the workspace moved to another one) drop out
-    for (let i = ui.chat.agents.length - 1; i >= 0; i--) if (!pr.agents.includes(ui.chat.agents[i])) removeMember(i);
-    const picks = el('div', 'picks');
-    for (const a of pr.agents) {
-      const b = el('button', 'pick');
-      b.append(el('span', 'plus', '＋'), el('span', null, AGENTS[a] ? AGENTS[a].label : a));
-      b.disabled = ui.chat.agents.length >= MAX_MEMBERS;
-      b.onclick = () => { ui.chat.agents.push(a); syncRoles(); renderChatSetup(); };
-      picks.appendChild(b);
-    }
-    box.append(el('div', 'lbl', '添加 AI（同一个 AI 可以加多次；一个是单聊，多个是群聊）'), picks);
-    if (ui.chat.agents.length) {
-      const labels = memberLabels(ui.chat.agents);
-      const list = el('div', 'members');
-      ui.chat.agents.forEach((a, i) => {
-        const m = el('span', 'member'); m.style.setProperty('--c', memberColor(i));
-        const x = el('button', 'x', '×'); x.title = '移除'; x.onclick = () => { removeMember(i); renderChatSetup(); };
-        m.append(el('span', 'n', String(i + 1)), el('span', null, labels[i]), x);
-        list.appendChild(m);
-        if (i < ui.chat.agents.length - 1) list.appendChild(el('span', 'arrow', ui.chat.mode === 'roundtable' && ui.chat.agents.length > 1 ? '⇄' : '→'));
-      });
-      box.append(el('div', 'lbl', ui.chat.agents.length === 1 ? '单聊' : '群聊成员（按顺序发言）'), list);
-    }
-    if (ui.chat.agents.length >= 2) {
-      const modes = el('div', 'seg');
-      for (const [m, label, tip] of [['pipeline', '分工', '每个 AI 负责一个环节，依次接力'], ['roundtable', '一起做', '大家轮流在同一工作区推进，直到都说完成']]) {
-        const b = el('button', ui.chat.mode === m ? 'on' : '', label); b.title = tip; b.onclick = () => { ui.chat.mode = m; renderChatSetup(); }; modes.appendChild(b);
-      }
-      box.append(el('div', 'lbl', '群聊模式'), modes, el('div', 'seg-tip', ui.chat.mode === 'pipeline' ? '每个 AI 负责一个环节，后一个拿到前面所有产出；某一环失败即停止。' : '大家轮流在同一工作区推进，看得到彼此的发言；都写 [DONE] 或到轮数上限即结束。'));
-      if (ui.chat.mode === 'pipeline') {
-        ui.chat.agents.forEach((a, i) => {
-          const r = el('div', 'role'); r.style.setProperty('--c', memberColor(i)); r.append(el('span', 'who', `${i + 1}. ${memberLabels(ui.chat.agents)[i]}`));
-          const inp = el('input'); inp.value = ui.chat.roles[i] || ''; inp.maxLength = 20; inp.oninput = () => { ui.chat.roles[i] = inp.value; };
-          r.appendChild(inp); box.appendChild(r);
-        });
-        const g = el('label', 'role gate-opt'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!ui.chat.review;
-        cb.onchange = () => { ui.chat.review = cb.checked; };
-        g.title = '像审批节点一样：前一环节做完先停下，你看过（可以补充意见）再交给下一环节';
-        g.append(cb, el('span', null, '每个环节做完先停下，等我确认再继续'));
-        box.appendChild(g);
-      } else {
-        const r = el('div', 'role'); r.append(el('span', 'who', '最多轮数'));
-        const s = el('select'); for (let n = 1; n <= 6; n++) s.appendChild(new Option(String(n), String(n)));
-        s.value = String(ui.chat.rounds); s.onchange = () => { ui.chat.rounds = Number(s.value); }; r.appendChild(s); box.appendChild(r);
-      }
-    }
-    const acc = el('div', 'role'); acc.append(el('span', 'who', '权限'));
-    const sel = el('select');
-    for (const [v, l] of [['read_only', '只读'], ['edit', '可改文件（默认）'], ['full', '完全放行（可执行任意命令）']]) sel.appendChild(new Option(l, v));
-    sel.value = ui.chat.access; sel.onchange = () => { ui.chat.access = sel.value; }; acc.appendChild(sel); box.appendChild(acc);
-    syncComposer();
-  }
-
-  function removeMember(i) {
-    ui.chat.agents.splice(i, 1);
-    ui.chat.roles.splice(i, 1);
-  }
-
-  async function syncRoles() {
-    if (ui.chat.agents.length >= 2) {
-      const d = await invoke('dc_chat_roles', { n: ui.chat.agents.length }).catch(() => []);
-      ui.chat.roles = ui.chat.agents.map((_, i) => ui.chat.roles[i] || d[i] || '');
-      renderChatSetup();
-    }
-  }
-
-  let sending = false;
-  let lastSent = '';
-
-  function overComposer(x, y) { const hit = document.elementFromPoint(x, y); return !!(hit && hit.closest('#composer')); }
-  function insertAtCursor(box, text) {
-    const a = box.selectionStart ?? box.value.length; const b = box.selectionEnd ?? a;
-    const before = box.value.slice(0, a); const pad = before && !/\s$/.test(before) ? ' ' : '';
-    box.value = before + pad + text + ' ' + box.value.slice(b);
-    const at = (before + pad + text + ' ').length; box.focus(); box.setSelectionRange(at, at); fitComposer();
-  }
-  function atGate() { return !!(ui.chat.state && ui.chat.state.running && ui.chat.state.gate); }
-  /** Lets a pipeline waiting between stages go on (with what is in the message box as a note) or end. */
-  async function answerGate(go) {
-    const box = $('#msg'); const note = go ? box.value.trim() : '';
-    try {
-      await invoke('dc_chat_gate', { chatId: ui.chat.id, go, note });
-      if (note) { lastSent = note; box.value = ''; fitComposer(); }
-    } catch (e) { if (String(e) !== 'already answered') toast(zhError(e), true); }
-  }
-  async function send() {
-    if (atGate()) { answerGate(true); return; }
-    const box = $('#msg'); const text = box.value.trim();
-    if (!text || sending || (ui.chat.state && ui.chat.state.running)) return;
-    sending = true; syncComposer();
-    try {
-      if (!ui.chat.id) {
-        const ws = workspace();
-        if (!ws || !ui.chat.agents.length) { toast('先选一个 VPS 上的文件夹和至少一个 AI', true); return; }
-        ui.chat.spec = chatSpec(Object.assign({}, ws, { agents: ui.chat.agents, mode: ui.chat.mode, roles: ui.chat.roles, rounds: ui.chat.rounds, access: ui.chat.access, review: ui.chat.review }));
-        ui.chat.id = await invoke('dc_chat_start', { spec: ui.chat.spec });
-        ui.chat.state = null;
-        showChatHead();
-      }
-      await invoke('dc_chat_send', { chatId: ui.chat.id, message: text });
-      lastSent = text; box.value = ''; fitComposer();
-    } catch (e) { toast(String(e), true); }
-    finally { sending = false; syncComposer(); }
-  }
-
-  const MODE_NAMES = { single: '单聊', pipeline: '分工', roundtable: '一起做' };
-  function showChatHead() {
-    const sp = ui.chat.spec;
-    $('#setup').hidden = true; $('#chat-head').hidden = false;
-    $('#chat-title').textContent = `${sp.host}:${sp.cwd}`;
-    $('#chat-title').title = sp.files && sp.files.length ? '重点文件：' + sp.files.join('、') : '';
-    $('#chat-mode').textContent = MODE_NAMES[sp.mode] || sp.mode;
-  }
-
-  /** Send is off while a turn runs (the backend would refuse it anyway). */
-  function syncComposer() {
-    const running = !!(ui.chat.state && ui.chat.state.running);
-    const gate = atGate();
-    $('#send').disabled = sending || (running && !gate);
-    $('#send').textContent = gate ? '继续' : '发送';
-    $('#stop').hidden = !running;
-    $('#msg').placeholder = gate ? '可选：写给下一环节的补充意见（Ctrl+Enter 继续）'
-      : groupKinds().length ? '说说要做什么…（开头写 @成员 只让它回答 · Ctrl+Enter 发送）' : '说说要做什么…（Ctrl+Enter 发送）';
-  }
-
-  /** The members of the group on screen (open chat, or the one being set up); [] for a single chat. */
-  function groupKinds() {
-    const kinds = ui.chat.spec ? ui.chat.spec.members.map(m => m.kind) : ui.chat.agents;
-    return kinds.length >= 2 ? kinds : [];
-  }
-
-  /** The members strip of an open group chat: who is working, who is done, click to address one. */
-  function renderCrew() {
-    const box = $('#crew'); const kinds = ui.chat.id ? groupKinds() : [];
-    box.hidden = !kinds.length;
-    if (!kinds.length) return;
-    const labels = memberLabels(kinds); const states = memberStates(ui.chat.state, kinds.length);
-    const tips = { run: '工作中', ok: '上一次完成', bad: '上一次失败', '': '还没发言' };
-    const key = labels.join('|') + '/' + states.join('|');
-    if (box.dataset.key === key) return; // redrawn on every stream frame otherwise
-    box.dataset.key = key; box.textContent = '';
-    labels.forEach((label, i) => {
-      const b = el('button'); b.type = 'button'; b.style.setProperty('--c', memberColor(i));
-      b.title = `${label} · ${tips[states[i]]}\n点击：只对它说（在消息开头加 @${label}）`;
-      b.append(el('span', 'av', label.charAt(0).toUpperCase()), el('span', null, label), el('span', 'st ' + states[i]));
-      b.onclick = () => { const m = $('#msg'); m.value = withMention(m.value, label, labels); m.focus(); m.setSelectionRange(m.value.length, m.value.length); fitComposer(); };
-      box.appendChild(b);
-    });
-    box.appendChild(el('span', 'tip', '@ 点名只让一个回答'));
-  }
-
-  // ----- "@" completion in the message box -----
-  const mention = { items: [], at: 0 };
-  function syncMention() {
-    const box = $('#msg'); const list = $('#mention');
-    const kinds = groupKinds();
-    const head = box.value.slice(0, box.selectionStart ?? box.value.length);
-    const m = kinds.length ? /^\s*[@＠]([^\s，,：:、]*)$/.exec(head) : null;
-    mention.items = m ? mentionMatches(kinds, m[1]) : [];
-    if (!mention.items.length) { list.hidden = true; return; }
-    mention.at = Math.min(mention.at, mention.items.length - 1);
-    list.textContent = '';
-    mention.items.forEach((it, k) => {
-      const o = el('div', 'opt' + (k === mention.at ? ' on' : '')); o.setAttribute('role', 'option');
-      o.style.setProperty('--c', memberColor(it.member));
-      o.append(el('span', 'av', it.label.charAt(0).toUpperCase()), el('span', null, it.label), el('span', 'k', k === mention.at ? 'Tab' : ''));
-      o.onpointerdown = ev => { ev.preventDefault(); pickMention(k); };
-      list.appendChild(o);
-    });
-    list.hidden = false;
-  }
-  function pickMention(k) {
-    const it = mention.items[k]; if (!it) return;
-    const box = $('#msg');
-    const tail = box.value.slice(box.selectionStart ?? box.value.length);
-    box.value = `@${it.label} ` + tail.replace(/^\s+/, '');
-    const at = it.label.length + 2; box.setSelectionRange(at, at);
-    mention.items = []; mention.at = 0; $('#mention').hidden = true; fitComposer();
-  }
-
-  /** The console was closed while a chat went on: pick the newest one back up. */
-  /** Shows a chat (running, finished or from an earlier run) by replaying what it said. */
-  async function openChat(c) {
-    const evs = await invoke('dc_chat_events', { chatId: c.id });
-    openTools.clear();
-    Object.assign(ui.chat, { id: c.id, spec: c.spec, state: null });
-    for (const e of evs) ui.chat.state = reduceChat(ui.chat.state, e);
-    if (ui.chat.state) ui.chat.state.running = !!c.busy;
-    showChatHead(); renderLog();
-  }
-
-  /** A console opened while a chat runs picks that one back up; otherwise it starts fresh. */
-  /** Shows the chat with this id (a click on its session in the island). */
-  async function focusChat(chatId) {
-    if (!chatId) return false;
-    const list = await invoke('dc_chat_list').catch(() => []);
-    const c = (list || []).find(x => x.id === chatId);
-    if (!c) return false;
-    toggleHistory(false);
-    await openChat(c);
-    return true;
-  }
-
-  async function restoreChat() {
-    try {
-      // Opened from the island: that chat first
-      if (await focusChat(await invoke('dc_chat_focus_take').catch(() => null))) return;
-      const list = await invoke('dc_chat_list');
-      const running = (list || []).find(c => c.busy);
-      if (running && !ui.chat.id) await openChat(running);
-    } catch (e) { /* nothing to restore */ }
-  }
-
-  // ----- history -----
-  async function toggleHistory(show) {
-    const box = $('#history');
-    if (show === false || (!box.hidden && show !== true)) { box.hidden = true; return; }
-    let all = [];
-    try { all = await invoke('dc_chat_list'); } catch (e) { toast(e, true); return; }
-    ui.chatList = all;
-    // The picked VPS's chats by default; one click shows every VPS's
-    const list = historyFor(all, ui.active, ui.historyAll);
-    box.textContent = '';
-    if (ui.active && all.length) {
-      const scope = el('div', 'hscope');
-      scope.appendChild(el('span', null, ui.historyAll ? `全部 VPS · ${all.length}` : `${ui.active} · ${list.length}`));
-      const b = el('button', 'mini', ui.historyAll ? `只看 ${ui.active}` : `全部 VPS（${all.length}）`); b.dataset.act = 'history-scope';
-      b.onclick = ev => { ev.stopPropagation(); ui.historyAll = !ui.historyAll; toggleHistory(true); };
-      scope.appendChild(b); box.appendChild(scope);
-    }
-    if (!list.length) box.appendChild(el('div', 'empty', all.length ? '这台 VPS 还没有对话记录。' : '还没有对话记录。'));
-    for (const c of list) {
-      const row = el('div', 'hrow' + (c.id === ui.chat.id ? ' cur' : ''));
-      const main = el('div', 'hmain');
-      main.append(el('div', 'ht', c.title || '（还没发消息）'), el('div', 'hs', `${MODE_NAMES[c.spec.mode] || c.spec.mode} · ${memberLabels(c.spec.members.map(m => m.kind)).join('、')} · ${c.spec.host}:${c.spec.cwd}`));
-      const meta = el('div', 'hm', c.busy ? '运行中' : timeAgo(c.created_ms, Date.now()));
-      if (c.busy) meta.classList.add('busy');
-      const del = el('button', 'x', '×'); del.title = '从历史里删除';
-      del.onclick = async ev => {
-        ev.stopPropagation();
-        await invoke('dc_chat_delete', { chatId: c.id }).catch(() => {});
-        if (c.id === ui.chat.id) newChat();
-        toggleHistory(true);
-      };
-      row.append(main, meta, del);
-      row.onclick = async () => { box.hidden = true; try { await openChat(c); } catch (e) { toast(e, true); } };
-      box.appendChild(row);
-    }
-    box.hidden = false;
-  }
-
-  /** A fresh chat; the one on screen stays in the history (and keeps running if it is). */
-  function newChat() {
-    Object.assign(ui.chat, { id: null, state: null, spec: null });
-    openTools.clear();
-    $('#setup').hidden = false; $('#chat-head').hidden = true;
-    renderLog(); renderChatSetup();
-  }
-
-  /** A copy button on each code block of a reply. */
-  function addCopyButtons(root) {
-    for (const pre of root.querySelectorAll('pre.code')) {
-      const b = el('button', 'copy', '复制');
-      b.onclick = () => navigator.clipboard.writeText(pre.querySelector('code').textContent).then(() => { b.textContent = '已复制'; setTimeout(() => { b.textContent = '复制'; }, 1200); });
-      pre.appendChild(b);
-    }
-  }
-
-  // The log is redrawn on every frame of a stream; finished texts need not be parsed again
-  const mdCache = new Map();
-  function mdCached(text) {
-    let html = mdCache.get(text);
-    if (html === undefined) {
-      html = renderMarkdown(text);
-      if (mdCache.size > 400) mdCache.delete(mdCache.keys().next().value);
-      mdCache.set(text, html);
-    }
-    return html;
-  }
-
-  const openTools = new Set(); // "turn:index" of tool rows the user expanded
-  let logFrame = 0;
-  function scheduleLog() { if (!logFrame) logFrame = requestAnimationFrame(() => { logFrame = 0; renderLog(); }); }
-
-  function runningLabel(at) {
-    const sp = el('span', 'state run', at ? `工作中… ${elapsedText(Date.now() - at)}` : '工作中…');
-    if (at) sp.dataset.at = String(at);
-    return sp;
-  }
-  // The timers tick between stream events without redrawing the log
-  setInterval(() => {
-    for (const sp of document.querySelectorAll('#log .state.run[data-at]')) sp.textContent = `工作中… ${elapsedText(Date.now() - Number(sp.dataset.at))}`;
-  }, 1000);
-
-  function hintHtml(hasWorkspace) {
-    return '<div class="hint"><div class="big">💬</div><h4>在 VPS 的文件夹里和 AI 一起干活</h4>'
-      + (hasWorkspace
-        ? '工作区已经选好。在上方添加 AI（可以加多个），然后在下面输入任务发送。'
-        : '在中间任一栏打开 VPS 上的文件夹，可再选中几个文件作为重点；然后在上方点选 AI，输入任务发送。')
-      + '<div class="modes"><div><b>分工</b>每个 AI 负责一个环节（规划 → 实现 → 审查），依次接力。</div>'
-      + '<div><b>一起做</b>大家轮流在同一工作区推进，都说 [DONE] 或到轮数上限为止。</div>'
-      + '<div><b>@点名</b>群聊里消息以 @成员 开头，只让它一个人回答，其余成员不动。</div></div></div>';
-  }
-
-  function renderLog() {
-    const s = ui.chat.state; const log = $('#log');
-    // Follow the stream only when the reader is already at the bottom
-    const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
-    log.textContent = '';
-    if (!s) { if (!ui.chat.id) log.innerHTML = hintHtml(!!workspace()); syncComposer(); renderCrew(); return; }
-    for (const b of s.blocks) {
-      if (b.kind === 'user') {
-        const to = addressedTo(groupKinds(), b.text);
-        const u = el('div', 'msg user', to ? to.rest : b.text);
-        if (to) { const tag = el('span', 'to', '@' + to.label); tag.style.setProperty('--c', memberColor(to.member)); u.prepend(tag); }
-        log.appendChild(u); continue;
-      }
-      const running = b.ok === null && s.running;
-      const t = el('div', 'msg turn' + (running ? ' running' : '')); t.style.setProperty('--c', memberColor(b.member));
-      const head = el('div', 'head');
-      head.append(el('span', 'av', (b.label || '?').trim().charAt(0).toUpperCase()), el('span', 'who', b.label));
-      if (b.stage) head.appendChild(el('span', 'stage', b.stage));
-      head.appendChild(running ? runningLabel(b.at) : b.ok === null ? el('span', 'state', '未完成') : el('span', 'state ' + (b.ok ? 'ok' : 'bad'), b.ok ? '✓ 完成' : '✗ 失败'));
-      t.appendChild(head);
-      b.items.forEach((it, k) => {
-        if (it.type === 'text') { const d = el('div', 'text md'); d.innerHTML = mdCached(it.text); addCopyButtons(d); t.appendChild(d); }
-        else if (it.type === 'error') t.appendChild(el('div', 'text err', zhError(it.text)));
-        else {
-          const key = b.turn + ':' + k;
-          const d = el('details', 'tool' + (it.result ? (it.result.ok ? ' ok' : ' bad') : ''));
-          d.appendChild(el('summary', null, `🔧 ${it.name}${it.detail ? ' · ' + it.detail : ''}${it.result ? (it.result.ok ? '  ✓' : '  ✗') : (running ? '  …' : '')}`));
-          if (it.result && it.result.text) d.appendChild(el('pre', null, it.result.text));
-          d.open = openTools.has(key);
-          d.addEventListener('toggle', () => { if (d.open) openTools.add(key); else openTools.delete(key); });
-          t.appendChild(d);
-        }
-      });
-      if (running && !b.items.length) { const ty = el('div', 'typing'); ty.append(el('i'), el('i'), el('i')); t.appendChild(ty); }
-      const m = metaText(b.meta); if (m) t.appendChild(el('div', 'meta', m));
-      log.appendChild(t);
-    }
-    if (s.gate && s.running) {
-      const g = el('div', 'gate');
-      g.append(el('div', 'gt', `⏸ 「${s.gate.done}」已完成，等你确认`), el('div', 'gs', `下一环节：${s.gate.next}。可以先看看上面的产出和文件，在下方输入框写补充意见，会一起交给它。`));
-      const go = el('button', 'btn pri', '继续下一环节'); go.onclick = () => answerGate(true);
-      const halt = el('button', 'btn', '到此为止'); halt.onclick = () => answerGate(false);
-      const row = el('div', 'ga'); row.append(go, halt); g.appendChild(row); log.appendChild(g);
-    }
-    if (s.end) log.appendChild(el('div', 'end ' + (s.end.ok ? 'ok' : 'bad'), reasonText(s.end.reason)));
-    syncComposer(); renderCrew();
-    const tot = chatTotals(s);
-    $('#chat-cost').textContent = [tot.ms ? elapsedText(tot.ms) : '', tot.cost != null ? '$' + tot.cost.toFixed(3) : ''].filter(Boolean).join(' · ');
-    if (follow) log.scrollTop = log.scrollHeight;
-  }
-
-  // A console already open hears the island's click directly
-  listen('dc://chat-focus', ev => { invoke('dc_chat_focus_take').catch(() => {}); focusChat(ev.payload); }).catch(() => {});
-
-  listen('dc://chat', ev => {
-    const e = ev.payload; if (!e || e.chat_id !== ui.chat.id) return;
-    // A user message always scrolls to the bottom; stream updates only follow
-    if (e.kind === 'user') { const log = $('#log'); log.scrollTop = log.scrollHeight; }
-    ui.chat.state = reduceChat(ui.chat.state, Object.assign({ at: Date.now() }, e)); scheduleLog();
-  }).catch(() => {});
-
-  // A chat that ends changes what runs on its VPS: the card of the picked one looks again
-  listen('dc://chat', ev => {
-    const e = ev.payload;
-    if (!e || e.kind !== 'chat_end' || !ui.active) return;
-    const c = ui.chatList.find(x => x.id === e.chat_id);
-    if (!c || c.spec.host === ui.active) setTimeout(() => loadView(ui.active, true), 800);
-  }).catch(() => {});
-
   // Picked in the t3 window or the dock: this console follows
   listen('dc://vps-active', ev => {
     const a = ev.payload; if (!a || a.from === 'console') return;
@@ -1662,7 +1219,7 @@
     $(`#pane${i} .refresh`).onclick = () => loadPane(i);
     const rows = $(`#pane${i} .rows`); rows.tabIndex = 0; rows.addEventListener('keydown', ev => paneKey(i, ev));
     rows.addEventListener('contextmenu', ev => { ev.preventDefault(); openMenu(ev.clientX, ev.clientY, i, null); });
-    $(`#pane${i}`).addEventListener('pointerdown', () => { if (ui.focusPane !== i) { ui.focusPane = i; renderPaneHeads(); renderChatSetup(); } });
+    $(`#pane${i}`).addEventListener('pointerdown', () => { if (ui.focusPane !== i) { ui.focusPane = i; renderPaneHeads(); } });
   });
   function syncHiddenButtons() {
     document.querySelectorAll('.hid').forEach(b => { b.classList.toggle('on', ui.showHidden); b.title = ui.showHidden ? '隐藏 . 开头的文件' : '显示 . 开头的隐藏文件'; });
@@ -1706,43 +1263,14 @@
     try { await invoke('dc_vps_set_folder', { dir: d || null }); ui.probes = {}; await loadFolder(); } catch (e) { toast(String(e), true); }
   };
   $('#reload').onclick = () => { ui.probes = {}; ui.reach = {}; loadFolder(); };
-  $('#send').onclick = send;
-  // The message box grows with what is typed (up to a limit) and shrinks back after sending
-  function fitComposer() {
-    const box = $('#msg');
-    box.style.height = 'auto';
-    box.style.height = Math.min(Math.max(box.scrollHeight + 2, 60), 220) + 'px';
-  }
-  $('#msg').addEventListener('input', () => { fitComposer(); syncMention(); });
-  $('#msg').addEventListener('blur', () => { $('#mention').hidden = true; });
-  $('#msg').addEventListener('keydown', ev => {
-    const box = ev.target;
-    if (!$('#mention').hidden && mention.items.length) {
-      const n = mention.items.length;
-      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); mention.at = (mention.at + (ev.key === 'ArrowDown' ? 1 : n - 1)) % n; syncMention(); return; }
-      if (ev.key === 'Tab' || (ev.key === 'Enter' && !ev.ctrlKey && !ev.metaKey)) { ev.preventDefault(); pickMention(mention.at); return; }
-      if (ev.key === 'Escape') { ev.preventDefault(); $('#mention').hidden = true; return; }
-    }
-    if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); send(); }
-    else if (ev.key === 'ArrowUp' && !box.value && lastSent) { ev.preventDefault(); box.value = lastSent; box.setSelectionRange(box.value.length, box.value.length); fitComposer(); }
-    else if (ev.key === 'Escape' && ui.chat.id && ui.chat.state && ui.chat.state.running) { ev.preventDefault(); invoke('dc_chat_stop', { chatId: ui.chat.id }); toast('正在停止…'); }
-  });
-  $('#stop').onclick = () => { if (ui.chat.id) invoke('dc_chat_stop', { chatId: ui.chat.id }); };
-  $('#new-chat').onclick = () => { toggleHistory(false); newChat(); };
-  $('#history-btn').onclick = () => toggleHistory();
-  // t3code's own app from a VPS, in its window: the VPS of the focused pane, if it shows one
+  // The AI workbench is t3code's own app from the VPS, in its window (its side panel switches VPS)
   $('#t3-btn').onclick = () => { const p = ui.panes[ui.focusPane]; invoke('dc_t3_open', { alias: ui.active || (p && p.host) || null }).catch(e => toast(String(e), true)); };
-  window.addEventListener('pointerdown', ev => { if (!ev.target.closest('#history, #history-btn')) $('#history').hidden = true; }, true);
-  $('#copy-chat').onclick = () => {
-    if (!ui.chat.state) { toast('还没有对话内容'); return; }
-    navigator.clipboard.writeText(transcriptMarkdown(ui.chat.state, ui.chat.spec)).then(() => toast('已复制为 Markdown'), e => toast(String(e), true));
-  };
 
   invoke('dc_transfer_list').then(js => { for (const j of js) ui.jobs.set(j.id, j); renderJobs(); }).catch(() => {});
-  initSplit(); renderLog();
-  loadFolder().catch(e => toast(String(e), true)).then(restoreChat)
+  initSplit();
+  loadFolder().catch(e => toast(String(e), true))
     // Reopened after a VPS was picked (here or in the t3 window): mark it and show its card
-    // Opened from the dock: that VPS, fully (pane, chat, card)
+    // Opened from the dock: that VPS, fully (pane and card)
     .then(() => invoke('dc_vps_focus_take')).then(f => f ? selectHost(f, 'dock') : invoke('dc_vps_active').then(a => { if (a && !ui.active) selectHost(a, 'restore'); }))
     .catch(() => {});
 })();

@@ -113,7 +113,7 @@
     const now = Date.now();
     for (const r of rows()) {
       const row = el('div', 'dk-row ' + r.state); row.dataset.alias = r.alias; row.tabIndex = 0; row.setAttribute('role', 'button');
-      row.title = r.error ? r.error : `${r.alias}：点击在控制台中打开，右键更多`;
+      row.title = r.error ? r.error : `${r.alias}：点击打开它的 t3code 工作台，右键更多`;
       const dot = el('span', 'dk-dot ' + r.state);
       const b = badge(r); if (b) dot.appendChild(el('span', 'dk-badge', b));
       if (r.last && r.last.state === 'run') dot.classList.add('run');
@@ -134,8 +134,8 @@
         star.onclick = ev => { ev.stopPropagation(); invoke('dc_vps_star_set', { alias: r.alias, on: !r.starred }).catch(() => {}); };
         row.appendChild(star);
       }
-      row.onclick = () => openInConsole(r.alias);
-      row.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openInConsole(r.alias); } };
+      row.onclick = () => openWorkbench(r.alias);
+      row.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openWorkbench(r.alias); } };
       row.oncontextmenu = ev => { ev.preventDefault(); openMenu(ev.clientX, ev.clientY, r.alias); };
       list.appendChild(row);
     }
@@ -155,6 +155,12 @@
     });
   }
 
+  /** The VPS's AI workbench: t3code's own app from it, in the t3 window (its side panel switches VPS). */
+  function openWorkbench(alias) {
+    closeMenu();
+    invoke('dc_t3_open', { alias }).catch(e => console.error(e));
+  }
+
   function openInConsole(alias) {
     closeMenu();
     invoke('dc_vps_activate', { alias, from: 'dock' }).then(() => invoke('dc_open_console')).catch(e => console.error(e));
@@ -164,9 +170,9 @@
     closeMenu();
     const m = el('div', 'dk-menu'); m.setAttribute('role', 'menu'); m.dataset.alias = alias;
     const item = (label, act, fn) => { const b = el('button', null, label); b.dataset.act = act; b.onclick = () => { closeMenu(); fn(); }; m.appendChild(b); };
-    item('在控制台中打开', 'console', () => openInConsole(alias));
+    item('打开 t3code 工作台', 't3', () => openWorkbench(alias));
+    item('在控制台中打开（文件、状态）', 'console', () => openInConsole(alias));
     item('打开 ssh 终端', 'terminal', () => invoke('dc_vps_terminal', { alias }).catch(() => {}));
-    item('在 t3code 中打开', 't3', () => invoke('dc_t3_open', { alias }).catch(() => {}));
     item('立即刷新', 'look', () => look(alias, true));
     const starred = ui.starred.includes(alias);
     item(starred ? '取消加星' : '加星', starred ? 'unstar' : 'star', () => invoke('dc_vps_star_set', { alias, on: !starred }).catch(() => {}));

@@ -20,7 +20,7 @@ test('shared tokens.css exists and covers dark, light and reduced-motion', () =>
 test('all AgentIsland standalone pages load tokens.css and keep their JS anchors', () => {
   const checks = [
     ['console.html', ['tokens.css', 'console.css', 'console.js'],
-      ['app', 'side', 'folder-path', 'host-filter', 'hosts', 'add-btn', 'pane0', 'pane1', 'jobs-wrap', 'split', 'chat', 't3-btn', 'history-btn', 'new-chat', 'crew', 'setup', 'log', 'composer', 'mention', 'msg', 'stop', 'send', 'add', 'ask', 'preview', 'menu', 'toast']],
+      ['app', 'side', 'folder-path', 'host-filter', 'hosts', 'add-btn', 'pane0', 'pane1', 'jobs-wrap', 'split', 'chat', 'chat-top', 't3-btn', 'add', 'ask', 'preview', 'menu', 'toast']],
     ['t3panel.html', ['tokens.css', 't3panel.css', 't3panel.js'],
       ['open', 'sum', 'reload', 'fold', 'filter', 'list', 'msg', 'help', 'install-btn', 'install', 'acts', 'repair', 'retry', 'folded', 'fdot']],
     ['vpsdock.html', ['tokens.css', 'vpsdock.css', 'vpsdock.js'],
