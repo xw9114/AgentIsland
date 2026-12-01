@@ -10,7 +10,7 @@
 - **Rust 与构建**：`windows/codenotch/src/`（自有逻辑集中在 `src/dc/`，上游文件仅做 `// [agentisland]` 最小挂钩）、`windows/codenotch-hook/`、`windows/agentisland-brand/`、`windows/agentisland-rebrand/`、`windows/codenotch/build/`
 - **热点配置与验收脚本**：`Cargo.toml`、`tauri.conf.json`、`.github/workflows/windows.yml`、`windows/scripts/verify.ps1`
 - **前端业务逻辑**：`windows/codenotch/ui/agentisland/*.js` 中的业务逻辑、状态管理与 Tauri IPC 调用，以及独立 `.html` 页面的 DOM 语义骨架（`id` / `data-*` / 表单字段）
-- **逻辑类单测**：Rust 全量单测，以及覆盖 JS 业务逻辑的 `windows/test-agentisland-{island,relay,console,t3panel}.cjs`
+- **逻辑类单测**：Rust 全量单测，以及覆盖 JS 业务逻辑的 `windows/test-agentisland-{island,relay,console,t3panel,vpsdock}.cjs`
 - **架构与功能文档**：`docs/agentisland/` 下除 `ui-*.md` 外的全部文档（如 `vps-agents.md`、`relay-usage.md`、`baseline.md`）
 
 ### UI & QA Agent / Gemini（UI 美化设计 / 样式系统 / 视觉与契约回归）
@@ -27,7 +27,7 @@
 
 ## 2. 交叉文件契约（HTML / CSS / DOM & IPC）
 
-`console.html`、`t3panel.html`、`t3home.html`、`reason.html` 是双方最容易交叉的热点文件，遵循以下边界：
+`console.html`、`t3panel.html`、`t3home.html`、`reason.html`、`vpsdock.html` 是双方最容易交叉的热点文件，遵循以下边界：
 
 - **样式与结构分离**：
   - 复杂页面（`console.html`、`t3panel.html`）目标形态为独立 `.css`（`tokens.css` + 同名 `.css`，由 `rebrand_dir` 自动整目录复制到 `ui-dist/`，无需改动 `INJECTIONS`）；**在独立 `.css` 尚未合入 `main` 前，以及 `t3home.html` / `reason.html` 这类极短独立页中，页面内的 `<style>` 块归 UI & QA Agent，其余 DOM 结构与脚本归 Claude**。
@@ -67,7 +67,7 @@
 ```
 
 `verify.ps1` 必须覆盖全部以下确定性检查（在脚本尚未合入前按相同步骤手动执行）：
-1. **脚本语法与全量前端/UI 测试**：`node scripts/check-ui-scripts.mjs`、`.github/workflows/windows.yml` 中的全部上游 UI / i18n 测试、全部 `test-agentisland-{island,relay,console,t3panel}.cjs`，以及存在时的 `test-agentisland-ui-contract.cjs`。
+1. **脚本语法与全量前端/UI 测试**：`node scripts/check-ui-scripts.mjs`、`.github/workflows/windows.yml` 中的全部上游 UI / i18n 测试、全部 `test-agentisland-{island,relay,console,t3panel,vpsdock}.cjs`，以及存在时的 `test-agentisland-ui-contract.cjs`。
 2. **重建 `ui-dist`**：`cargo run --locked -p agentisland-rebrand`。
 3. **Rust 全量单测与品牌护栏**：`cargo test --locked`。
 4. **`src/dc/` 确定性 Clippy 闸门**（必须先校验 `cargo clippy` 编译退出码，再校验 `src/dc/` 下 0 warning，兼容正反斜杠；上游既有 warning 不拦截）：

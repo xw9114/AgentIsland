@@ -1,0 +1,12 @@
+{
+  "identifier": "agentisland-vpsdock",
+  "description": "[agentisland] The VPS dock on the screen's right edge: it hears pointer, star and chat events and calls the console's VPS commands",
+  "windows": [
+    "agentisland-vpsdock"
+  ],
+  "permissions": [
+    "core:default",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

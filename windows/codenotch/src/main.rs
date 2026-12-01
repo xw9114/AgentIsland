@@ -2425,6 +2425,13 @@ fn main() {
             dc::vps_commands::dc_vps_activate,
             dc::vps_commands::dc_vps_active,
             dc::vps_commands::dc_vps_github_proxy_set,
+            dc::vps_commands::dc_vps_focus_take,
+            dc::vps_commands::dc_vps_starred,
+            dc::vps_commands::dc_vps_star_set,
+            dc::vps_dock::dc_vpsdock_fit,
+            dc::vps_dock::dc_vpsdock_hide,
+            dc::vps_dock::dc_vpsdock_set,
+            dc::vps_dock::dc_vpsdock_get,
             dc::vps_commands::dc_vps_ls,
             dc::vps_commands::dc_transfer_start,
             dc::vps_commands::dc_transfer_list,
@@ -2488,6 +2495,7 @@ fn main() {
             qoder::start(handle.clone());
             mistral::start(handle.clone());
             dc::relay::start(handle.clone()); // [agentisland] relay balances and account pools
+            dc::vps_dock::sync(&handle); // [agentisland] the starred VPSes on the screen's right edge
             activity::start(handle.clone());
             reset_watch::start(handle.clone());
             // Collecting glyphs may read icon resources out of a few executables; do it off the main thread and push when done

@@ -183,7 +183,50 @@ pub fn dc_vps_activate(app: AppHandle, alias: String, from: String) -> Result<bo
     if from != "t3" {
         crate::dc::t3_commands::follow(&app, &alias);
     }
+    if from == "dock" {
+        // The dock opens the console next; a console that is not open yet hears no event
+        *FOCUS.lock().unwrap() = Some(alias.clone());
+    }
     Ok(set_active(&app, &alias, &from))
+}
+
+/// A VPS the dock asked the console to show, once (like dc_chat_focus_take).
+static FOCUS: Mutex<Option<String>> = Mutex::new(None);
+
+#[tauri::command]
+pub fn dc_vps_focus_take() -> Option<String> {
+    FOCUS.lock().unwrap().take()
+}
+
+// ----- stars: the VPSes the dock shows -----
+
+#[tauri::command]
+pub fn dc_vps_starred(app: AppHandle) -> Vec<String> {
+    app.state::<AppState>().cfg.lock().unwrap().vps_starred.clone()
+}
+
+/// Stars a VPS (or takes its star away); every window hears the new list (`dc://vps-starred`),
+/// and the dock opens with the first star and closes with the last.
+#[tauri::command]
+pub fn dc_vps_star_set(app: AppHandle, alias: String, on: bool) -> Result<Vec<String>, String> {
+    if on && !vps::hosts(&folder(&app))?.iter().any(|h| h.alias == alias) {
+        return Err(format!("{alias} is not in the VPS folder"));
+    }
+    let list = {
+        let st = app.state::<AppState>();
+        let mut cfg = st.cfg.lock().unwrap();
+        let had = cfg.vps_starred.iter().any(|a| a == &alias);
+        if on && !had {
+            cfg.vps_starred.push(alias.clone());
+        } else if !on {
+            cfg.vps_starred.retain(|a| a != &alias);
+        }
+        crate::config::save_checked(&cfg)?;
+        cfg.vps_starred.clone()
+    };
+    let _ = app.emit("dc://vps-starred", &list);
+    crate::dc::vps_dock::sync(&app);
+    Ok(list)
 }
 
 /// The VPS picked last in this run of the app, for a window that opens later.
@@ -231,7 +274,7 @@ pub fn dc_vps_github_proxy_set(app: AppHandle, alias: String, on: bool) -> Resul
 }
 
 /// What the console shows for a picked VPS: one look over ssh, plus what this machine knows.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct VpsView {
     #[serde(flatten)]
     pub snapshot: vps::snapshot::Snapshot,
@@ -244,12 +287,27 @@ pub struct VpsView {
 pub async fn dc_vps_snapshot(app: AppHandle, alias: String) -> Result<VpsView, String> {
     let dir = folder(&app);
     let gp = github_proxy(&app, &alias);
-    blocking(move || {
+    // The console's card and the dock look at the same VPS: a look this fresh serves both, so
+    // they do not log in twice in a row
+    if let Some(v) = fresh_look(&alias) {
+        return Ok(VpsView { github_proxy: gp, ..v });
+    }
+    let view = blocking(move || {
         let snapshot = vps::snapshot::take(&dir, &alias)?;
         let t3_link = vps::t3::load(&vps::t3::links_file()).hosts.get(&alias).cloned();
         Ok(VpsView { snapshot, t3_link, github_proxy: gp })
     })
-    .await
+    .await?;
+    LOOKS.get_or_init(Default::default).lock().unwrap().insert(view.snapshot.alias.clone(), (std::time::Instant::now(), view.clone()));
+    Ok(view)
+}
+
+const LOOK_FRESH: std::time::Duration = std::time::Duration::from_secs(10);
+static LOOKS: OnceLock<Mutex<HashMap<String, (std::time::Instant, VpsView)>>> = OnceLock::new();
+
+fn fresh_look(alias: &str) -> Option<VpsView> {
+    let looks = LOOKS.get_or_init(Default::default).lock().unwrap();
+    looks.get(alias).filter(|(at, _)| at.elapsed() < LOOK_FRESH).map(|(_, v)| v.clone())
 }
 
 /// A folder listing: `host` empty for this machine (`path` empty → the drives).

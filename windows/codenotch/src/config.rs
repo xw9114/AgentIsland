@@ -206,6 +206,12 @@ pub struct Config {
     /// VPSes whose agents reach GitHub through this machine's proxy while they run (off by default).
     #[serde(default)]
     pub vps_github_proxy: Vec<String>,
+    /// Starred VPSes, in the order starred: the ones the VPS dock shows (and looks at every 5 min).
+    #[serde(default)]
+    pub vps_starred: Vec<String>,
+    /// The VPS dock on the right edge of the screen, shown while any VPS is starred.
+    #[serde(default = "yes")]
+    pub vps_dock: bool,
 }
 
 fn default_taskbar_mode() -> String { "off".into() }
@@ -473,6 +479,8 @@ impl Default for Config {
             relays: Vec::new(),
             vps_dir: None,
             vps_github_proxy: Vec::new(),
+            vps_starred: Vec::new(),
+            vps_dock: true,
         }
     }
 }
@@ -685,7 +693,22 @@ pub fn save_checked(cfg: &Config) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|_| "Unable to create the settings folder".to_string())?;
     }
     let txt = serde_json::to_string_pretty(cfg).map_err(|_| "Unable to serialize settings".to_string())?;
-    std::fs::write(path, txt).map_err(|_| "Unable to save settings".to_string())
+    replace_file(&path, &txt).map_err(|_| "Unable to save settings".to_string()) // [agentisland]
+}
+
+/// [agentisland] Replaces a file in one step. `fs::write` empties it first, and the app reads
+/// config.json again while it runs (usage, hooks, harnesses) as the hook does, so a read that
+/// landed in between found an empty file and ran on the defaults (seen in run.log). A rename over
+/// the old file is atomic on Windows and Unix; when it fails, the plain write.
+fn replace_file(path: &std::path::Path, txt: &str) -> std::io::Result<()> {
+    static SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("config.json");
+    let tmp = path.with_file_name(format!("{name}.{}-{}.tmp", std::process::id(), SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    if std::fs::write(&tmp, txt).is_ok() && std::fs::rename(&tmp, path).is_ok() {
+        return Ok(());
+    }
+    let _ = std::fs::remove_file(&tmp);
+    std::fs::write(path, txt)
 }
 
 #[cfg(test)]
@@ -710,6 +733,20 @@ mod tests {
         assert!(!restored.reset_notification_sound);
         assert!(!restored.notch_visible);
         assert_eq!(restored.theme, "light");
+    }
+
+    /// [agentisland] Saving replaces the file whole and leaves no temporary file behind.
+    #[test]
+    fn a_save_replaces_the_file_in_one_step() {
+        let dir = std::env::temp_dir().join(format!("agentisland-cfg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("config.json");
+        super::replace_file(&p, "{\"a\":1}").unwrap();
+        super::replace_file(&p, "{\"a\":2}").unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "{\"a\":2}");
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, vec![std::ffi::OsString::from("config.json")], "no .tmp left");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// "es", the code the Mac's picker stores too, so both ports name Spanish the same way.

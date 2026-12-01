@@ -586,6 +586,8 @@
     // The picked VPS (shared with the t3 window), its looks by alias {at, data | error}, the chat
     // list they were drawn with, and the card / history choices
     active: null, views: {}, chatList: [], viewFolded: loadFlag('agentisland.vpsViewFolded'), historyAll: false,
+    // Starred VPSes: the ones the dock on the screen's right edge shows
+    starred: [],
   };
 
   function toast(text, bad) {
@@ -599,6 +601,7 @@
   async function loadFolder() {
     ui.folder = await invoke('dc_vps_folder');
     ui.hosts = await invoke('dc_vps_list').catch(e => { toast(String(e), true); return []; });
+    ui.starred = await invoke('dc_vps_starred').catch(() => []);
     renderSide();
     checkReach();
     // Each pane comes back where it was (host and folder); a new console starts the second pane on
@@ -643,6 +646,12 @@
       row.title = p && p.error ? zhError(p.error) : p ? p.system : rc ? reachTip(rc) : '点击查看这台 VPS';
       row.onclick = () => selectHost(h.alias, 'console');
       row.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); row.onclick(); } };
+      const starred = ui.starred.includes(h.alias);
+      const star = el('button', 'star' + (starred ? ' on' : ''), starred ? '★' : '☆'); star.dataset.act = 'star';
+      star.setAttribute('aria-pressed', starred ? 'true' : 'false');
+      star.title = starred ? '取消加星（不再显示在屏幕右边缘的悬浮窗里）' : '加星：显示在屏幕右边缘的 VPS 悬浮窗里';
+      star.onclick = ev => { ev.stopPropagation(); invoke('dc_vps_star_set', { alias: h.alias, on: !starred }).then(l => { ui.starred = l || []; renderSide(); }, e => toast(String(e), true)); };
+      row.appendChild(star);
       const term = el('button', 'term', '>_'); term.title = '打开 ssh 终端'; term.setAttribute('aria-label', `打开 ${h.alias} 的 ssh 终端`);
       term.onclick = ev => { ev.stopPropagation(); openTerminal(h.alias); };
       row.appendChild(term);
@@ -1637,8 +1646,13 @@
     if (!c || c.spec.host === ui.active) setTimeout(() => loadView(ui.active, true), 800);
   }).catch(() => {});
 
-  // Picked in the t3 window: this console follows
-  listen('dc://vps-active', ev => { const a = ev.payload; if (a && a.from !== 'console' && a.alias !== ui.active) selectHost(a.alias, a.from || 't3'); }).catch(() => {});
+  // Picked in the t3 window or the dock: this console follows
+  listen('dc://vps-active', ev => {
+    const a = ev.payload; if (!a || a.from === 'console') return;
+    if (a.from === 'dock') invoke('dc_vps_focus_take').catch(() => {}); // heard: no need to keep it for a reopen
+    if (a.alias !== ui.active) selectHost(a.alias, a.from || 't3');
+  }).catch(() => {});
+  listen('dc://vps-starred', ev => { ui.starred = ev.payload || []; renderSide(); }).catch(() => {});
 
   // ----- wiring -----
 
@@ -1728,5 +1742,7 @@
   initSplit(); renderLog();
   loadFolder().catch(e => toast(String(e), true)).then(restoreChat)
     // Reopened after a VPS was picked (here or in the t3 window): mark it and show its card
-    .then(() => invoke('dc_vps_active')).then(a => { if (a && !ui.active) selectHost(a, 'restore'); }).catch(() => {});
+    // Opened from the dock: that VPS, fully (pane, chat, card)
+    .then(() => invoke('dc_vps_focus_take')).then(f => f ? selectHost(f, 'dock') : invoke('dc_vps_active').then(a => { if (a && !ui.active) selectHost(a, 'restore'); }))
+    .catch(() => {});
 })();

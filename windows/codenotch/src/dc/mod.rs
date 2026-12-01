@@ -14,6 +14,7 @@ pub mod settings;
 pub mod vps;
 pub mod t3_commands;
 pub mod vps_commands;
+pub mod vps_dock;
 
 /// The build-time UI rebrand (build.rs) is tested here, where cargo test can reach it.
 #[cfg(test)]

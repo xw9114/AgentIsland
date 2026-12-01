@@ -1,0 +1,41 @@
+/* [agentisland] VPS dock — a working baseline only (layout, sizes, states), on the shared tokens.
+ * The UI & QA agent owns this file's look from here on (AGENTS.md section 1). Contract the JS
+ * relies on: #dock(.open .pinned), #dock-head, #pin[aria-pressed], #refresh, #hide, #rows,
+ * .dk-row[data-alias].{up,down,err,unknown}, .dk-dot(.run) > .dk-badge, .dk-body, .dk-top,
+ * .dk-name, .dk-ms, .dk-facts, .dk-last.{run,ok,bad}, .dk-menu > button[data-act].
+ * The window is sized to #dock's box, so #dock must not stretch to the viewport.
+ */
+html, body { margin: 0; background: transparent; overflow: hidden; font: 12px var(--font-sans, "Segoe UI", "Microsoft YaHei", sans-serif); color: var(--ink-primary, #ececf1); user-select: none; }
+[hidden] { display: none !important; }
+
+#dock { position: absolute; top: 0; left: 0; display: inline-flex; flex-direction: column; background: var(--surface-raised, #1b1b1e); border: 1px solid var(--border-default, #2c2c32); border-right: 0; border-radius: 10px 0 0 10px; padding: 6px 4px; box-sizing: border-box; }
+#dock-head { display: none; align-items: center; gap: 2px; padding: 0 2px 4px 6px; }
+#dock.open #dock-head { display: flex; }
+#dock.open { width: 268px; padding: 6px 6px 8px; }
+.dk-title { flex: 1; font-weight: 600; color: var(--ink-secondary, #8d8d96); }
+.dk-icon { width: 22px; height: 22px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-secondary, #8d8d96); cursor: pointer; font: inherit; }
+.dk-icon:hover { background: var(--surface-hover, #26262b); color: var(--ink-primary, #ececf1); }
+#pin[aria-pressed="true"] { background: var(--accent-soft, rgba(10,132,255,.18)); }
+
+#rows { display: flex; flex-direction: column; gap: 4px; }
+.dk-row { display: flex; align-items: flex-start; gap: 8px; padding: 4px; border-radius: 7px; cursor: pointer; }
+#dock.open .dk-row { padding: 6px; }
+.dk-row:hover, .dk-row:focus-visible { background: var(--surface-hover, #26262b); outline: none; }
+.dk-dot { position: relative; flex: none; width: 10px; height: 10px; margin: 3px 2px; border-radius: 50%; background: var(--ink-muted, #5c5c66); }
+.dk-dot.up { background: var(--status-ok, #30d158); }
+.dk-dot.down { background: transparent; border: 1.5px solid var(--ink-muted, #5c5c66); box-sizing: border-box; }
+.dk-dot.err { background: var(--status-bad, #ff453a); }
+.dk-dot.run { box-shadow: 0 0 0 3px var(--accent-soft, rgba(10,132,255,.25)); }
+.dk-badge { position: absolute; top: -7px; right: -9px; min-width: 13px; height: 13px; padding: 0 3px; box-sizing: border-box; border-radius: 7px; background: var(--accent, #0a84ff); color: var(--ink-on-accent, #fff); font-size: 9px; line-height: 13px; text-align: center; }
+.dk-body { min-width: 0; flex: 1; }
+.dk-top { display: flex; gap: 6px; align-items: baseline; }
+.dk-name { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dk-ms, .dk-facts { color: var(--ink-secondary, #8d8d96); font-size: 11px; font-variant-numeric: tabular-nums; }
+.dk-last { margin-top: 2px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-secondary, #8d8d96); }
+.dk-last.run { color: var(--accent, #0a84ff); }
+.dk-last.ok { color: var(--status-ok, #30d158); }
+.dk-last.bad { color: var(--status-bad, #ff453a); }
+
+.dk-menu { position: absolute; z-index: 10; display: flex; flex-direction: column; min-width: 150px; padding: 4px; border-radius: 8px; background: var(--surface-overlay, #232327); border: 1px solid var(--border-default, #2c2c32); box-shadow: var(--shadow-md, 0 6px 20px rgba(0,0,0,.35)); }
+.dk-menu button { text-align: left; padding: 6px 10px; border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.dk-menu button:hover { background: var(--surface-hover, #26262b); }

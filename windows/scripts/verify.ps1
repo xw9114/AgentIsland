@@ -85,7 +85,7 @@ try {
 
     # AgentIsland: logic tests (Claude), then the UI contract (UI & QA) once it exists
     Invoke-Gate 'AgentIsland logic' {
-        Invoke-Native node @('--test', 'test-agentisland-island.cjs', 'test-agentisland-relay.cjs', 'test-agentisland-console.cjs', 'test-agentisland-t3panel.cjs')
+        Invoke-Native node @('--test', 'test-agentisland-island.cjs', 'test-agentisland-relay.cjs', 'test-agentisland-console.cjs', 'test-agentisland-t3panel.cjs', 'test-agentisland-vpsdock.cjs')
     }
     if (Test-Path 'test-agentisland-ui-contract.cjs') {
         Invoke-Gate 'AgentIsland UI contract' { Invoke-Native node @('--test', 'test-agentisland-ui-contract.cjs') }

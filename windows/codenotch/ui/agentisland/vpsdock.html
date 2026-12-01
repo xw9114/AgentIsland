@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>AgentIsland VPS</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="vpsdock.css">
+</head>
+<body>
+<section id="dock" aria-label="加星的 VPS">
+  <header id="dock-head">
+    <span class="dk-title">VPS</span>
+    <button id="refresh" class="dk-icon" data-act="refresh" title="刷新" aria-label="刷新">⟳</button>
+    <button id="pin" class="dk-icon" data-act="pin" aria-pressed="false" aria-label="固定展开">📌</button>
+    <button id="hide" class="dk-icon" data-act="hide" title="关闭悬浮窗（可在 设置 → 账户 → VPS 与 AI 里重新打开）" aria-label="关闭">×</button>
+  </header>
+  <div id="rows"></div>
+</section>
+<script src="vpsdock.js"></script>
+</body>
+</html>
