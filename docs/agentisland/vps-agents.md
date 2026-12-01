@@ -152,6 +152,37 @@
 - 页面：在浏览器里用假的 `__TAURI__` 加载真实的 `console.html`/`console.js`，确认点 VPS 后列表、文件栏、对话、卡片、历史都同步；模拟 t3 窗口发来的事件时，控制台跟着切换，且不会反向再调用 `dc_vps_activate`。
 - 真实窗口（CDP，见第 6 节）：13 台主机里依次点 tencent-openclaw 和 singapore-openclaw。每次约 3 秒后，左侧高亮、卡片（系统、负载、内存、磁盘、CLI、t3、对话数）、第二栏切到 `/root`、对话区切到这台 VPS 的新对话，`dc_vps_active` 也返回同一台，页面没有 JS 报错。在 VPS 的 `/tmp` 里起一个 `exec -a claude sleep 60` 替身后点「刷新」，卡片显示「正在运行的 AI · 1｜Claude Code 2 秒 /tmp 外部」，随后清理了替身。t3 窗口跟随这一项还没在真实窗口里测过：测试机都没装 t3，打开 t3 窗口会去安装或启动服务。
 
+## 4.7 网络不好的 VPS：装包走镜像，GitHub 借本机代理
+
+> 2026-12-02。国内节点（实测 tencent-openclaw）直连 GitHub、PyPI 都会超时，npm 官方源也偏慢。
+
+**装包：用镜像（在 VPS 上配置一次）**
+- npm 改用 `https://registry.npmmirror.com/`（原 `~/.npmrc` 已备份为 `~/.npmrc.bak-agentisland-<日期>`）。查一次包从几分钟降到约 1 秒；
+- pip 在腾讯云上默认已经指向内网镜像 `mirrors.tencentyun.com`，不用改。
+
+**GitHub：借本机的代理，只在 AI 对话进行时**（`src/dc/vps/tunnel.rs`）
+- **开关**：VPS 卡片上的「经本机代理访问 GitHub」，按 VPS 分别保存在应用配置的 `vps_github_proxy` 里，默认关闭。
+- **本机代理端口**：从 Windows 系统代理设置（`Internet Settings` 的 `ProxyEnable` / `ProxyServer`）读取。只认本机回环地址：`127.0.0.1:7897`、`localhost:…`，以及分协议写法中 `https=` 的那一项。系统代理关闭或者指向别的机器时，开关显示「暂不生效」。
+- **怎么生效**：开关打开的 VPS 上，每一轮 AI 对话的 ssh 会：
+  - 多带一条 `-R 127.0.0.1:<随机 41000–48999>:127.0.0.1:<本机端口>`，每轮单独选一个端口，同一台 VPS 上的两个对话互不影响；
+  - 远程命令前面加上 `env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.proxy GIT_CONFIG_VALUE_0=http://127.0.0.1:<端口>`（git 2.31 以上支持）。
+
+  这一轮结束，隧道就随 ssh 一起断开。
+- **只让 GitHub 走隧道**：只有 git 访问 `https://github.com/` 走本机代理，不设 `HTTPS_PROXY` / `ALL_PROXY`。npm、pip 走镜像，模型 API（中转站）直连，release 文件和 raw 文件也直连。VPS 上不装任何软件、不写任何文件、不开放任何对外端口。对外看就是你和服务器之间的一条 ssh 连接，和日常管理服务器一样。
+- **Codex 的沙箱**：Codex 在「可改文件」档位（`workspace-write`）下禁止它执行的命令联网，连 `127.0.0.1` 也连不上（实测 0 毫秒被拒）。所以开关打开时，「可改文件」档位会额外加上 `-c sandbox_workspace_write.network_access=true`，续聊时也一样。「只读」档位保持不联网。Claude Code 和 Gemini CLI 不限制命令联网，不需要这个参数。
+- **限制**：依赖你的电脑开着、系统代理在线；速度受你家上行带宽限制。所以适合 clone 仓库、拉几次 git 这种小流量；大文件请用「本机代下载再上传」的方式，和一键安装 t3 相同。
+
+**验证**：
+- 单测：
+  - 系统代理字符串解析（只认本机地址）；
+  - 隧道参数和 git 环境变量（不出现 `HTTPS_PROXY` / `ALL_PROXY`）；
+  - 执行器只在借出代理时，才加 `-R` 和包装远程命令；
+  - Codex 只在「可改文件」且借出代理时，才放开命令联网（续聊同样）；只读档位和 Claude 不受影响；
+  - 卡片说明文字。
+- 真机（tencent-openclaw，直连 GitHub 超时）：
+  - `live_git_reaches_github_through_the_forward`：经过隧道，`git ls-remote https://github.com/git/git HEAD` 在 8 秒内返回；
+  - `live_real_agent_reaches_github`：真实 Codex 通过应用的对话链路，自己执行 `git ls-remote` 并拿到 HEAD。「完全放行」和「可改文件」两个档位都通过；加上联网参数之前，「可改文件」档位会被沙箱拦下。
+
 ## 5. 安全
 
 - **密钥**：私钥只留在 VPS 文件夹里，不会读入应用、不上传、不写日志。界面只显示公钥。
@@ -211,4 +242,13 @@
   - `live_transfer_between_vpses`：VPS ↔ VPS（`scp -3`，另需设 `AGENTISLAND_LIVE_VPS2`）；
   - `live_stream_over_real_ssh`：把远端命令换成一段按 Claude JSONL 格式输出的脚本，确认提示词经 stdin 送达、逐行流式到达（不是结束后一次性到达）、解析和退出状态都正确；
   - `live_stream_stop_kills_the_remote_process`：停止后远端进程和 pid 文件都已清理。对照实验证实，只断开 ssh 时远端进程会继续运行，所以必须靠停止命令结束它。停止命令固定在 `sh -c` 下执行，不依赖用户的登录 shell。
-- 尚未在装有 AI CLI 的 VPS 上端到端跑过真实对话：两台 VPS 都没装 claude / codex / gemini，安装需要用户自行决定（界面会给出安装命令）。
+- **真实 Codex 端到端**（2026-12-02，tencent-openclaw，x86_64，codex-cli 0.172.0，走自建中转站）：`AGENTISLAND_LIVE_VPS=<别名> AGENTISLAND_LIVE_AGENT=codex cargo test -- --ignored live_real_agent --nocapture`。测试通过应用自己的 `Chat` + `SshRunner`，在 `/tmp` 的临时目录里依次执行：
+  - 单聊：让 AI 创建文件，VPS 上的内容正确；
+  - 续聊：沿用同一个 session id，能说出自己刚建的文件名；
+  - 「实现 → 审查」流水线：两个环节都成功，审查环节读到了实现环节写的文件。
+
+  最后删除临时目录。连续两次全部通过，每次约 2 分钟。实测中发现的问题：
+  - **模型名**：本机 Codex 配置的 `gpt-6.2-sol` 中转站返回 404（这个 Key 所在分组没有账号支持该模型）。按 `/v1/models` 的列表改用 `gpt-6.1-sol` 后正常；
+  - **pid 文件残留**（已修）：远端命令 `exec` 了 agent，正常结束的回合删不掉自己的 pid 文件。现在每一轮开始时，先删掉同一对话前几轮的文件。快照只在「进程运行时间 ≤ pid 文件存在时间 + 5 秒」时，才把这个进程认作本应用启动的，避免 pid 被复用后误标；
+  - **偶发断线**：第一次跑时，流水线第一环节在第 15 秒被 VPS 一侧关闭（ssh 报 `closed by remote host`；sshd 日志里只有 session closed，没有客户端断开）。不是 OOM，不是 sshd 的超时设置，用普通 ssh 和后续两次完整测试都没能复现，根因未明；
+  - **Codex 自己的插件同步**：每次运行可能在后台起一个 `git fetch` 去 GitHub 拉插件仓库，这台机器访问 GitHub 很慢，会挂好几分钟。`-c features.plugins=false` 能不能避免还没有验证清楚（对照组也没出现新进程），所以没有改配置。

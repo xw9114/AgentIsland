@@ -83,8 +83,22 @@ pub fn pid_file(run_id: &str) -> String {
     format!("/tmp/{}-{run_id}.pid", agentisland_brand::PROCESS_STEM)
 }
 
-/// The agent's own command line (prompt read from stdin).
-pub fn agent_command(spec: &RunSpec) -> Result<String, String> {
+/// The pid files an earlier turn of the same chat left behind (`<chat>t<turn>`: a run that ends
+/// on its own cannot remove its file, `exec` gave its shell away). None for a run id of another shape.
+fn earlier_turns_glob(run_id: &str) -> Option<String> {
+    let (chat, turn) = run_id.rsplit_once('t')?;
+    (!chat.is_empty() && !turn.is_empty() && turn.chars().all(|c| c.is_ascii_digit())).then(|| pid_file(&format!("{chat}t*")))
+}
+
+/// Codex's "edit" sandbox keeps its commands off the network, loopback included, so a VPS that
+/// borrows this machine's proxy (tunnel.rs) opens it there; read-only stays offline. Claude and
+/// Gemini do not fence the network.
+fn codex_network(spec: &RunSpec, network: bool) -> &'static str {
+    if network && spec.access == Access::Edit { " -c sandbox_workspace_write.network_access=true" } else { "" }
+}
+
+/// The agent's own command line (prompt read from stdin); `network`: a proxy is lent (tunnel.rs).
+pub fn agent_command(spec: &RunSpec, network: bool) -> Result<String, String> {
     if let Some(r) = &spec.resume {
         if !safe_id(r) {
             return Err("bad session id".into());
@@ -99,8 +113,8 @@ pub fn agent_command(spec: &RunSpec) -> Result<String, String> {
             c
         }
         AgentKind::Codex => match &spec.resume {
-            None => format!("codex exec --json --skip-git-repo-check -s {} -", spec.access.codex()),
-            Some(r) => format!("codex exec resume --json --skip-git-repo-check -c {} {} -", sq(&format!("sandbox_mode=\"{}\"", spec.access.codex())), sq(r)),
+            None => format!("codex exec --json --skip-git-repo-check -s {}{} -", spec.access.codex(), codex_network(spec, network)),
+            Some(r) => format!("codex exec resume --json --skip-git-repo-check -c {}{} {} -", sq(&format!("sandbox_mode=\"{}\"", spec.access.codex())), codex_network(spec, network), sq(r)),
         },
         AgentKind::Gemini => format!("gemini --output-format stream-json --approval-mode {}", spec.access.gemini()),
     })
@@ -110,14 +124,17 @@ pub fn agent_command(spec: &RunSpec) -> Result<String, String> {
 /// that pid. Under sshd (no tty) the shell leads its own process group, so stopping can signal the
 /// whole group and take the agent's tool processes with it. (`setsid` would fork when the shell
 /// already leads a group, and the pid file would then name the wrong process.)
-pub fn remote_command(spec: &RunSpec) -> Result<String, String> {
+/// `network`: the run may use the network through a lent proxy (tunnel.rs).
+pub fn remote_command(spec: &RunSpec, network: bool) -> Result<String, String> {
     if !safe_id(&spec.run_id) {
         return Err("bad run id".into());
     }
-    let agent = agent_command(spec)?;
+    let agent = agent_command(spec, network)?;
     let pid = pid_file(&spec.run_id);
+    // One turn of a chat runs at a time: the files of its earlier turns name processes long gone
+    let tidy = earlier_turns_glob(&spec.run_id).map(|g| format!("rm -f {g}; ")).unwrap_or_default();
     Ok(login(&format!(
-        "cd {} || exit 97; echo $$ > {pid}; exec {agent}",
+        "cd {} || exit 97; {tidy}echo $$ > {pid}; exec {agent}",
         cd_target(&spec.cwd)
     )))
 }
@@ -344,6 +361,14 @@ pub fn final_text(events: &[Ev]) -> String {
 mod tests {
     use super::*;
 
+    // The commands without a lent proxy, as most cases test them
+    fn agent_command(s: &RunSpec) -> Result<String, String> {
+        super::agent_command(s, false)
+    }
+    fn remote_command(s: &RunSpec) -> Result<String, String> {
+        super::remote_command(s, false)
+    }
+
     fn spec(kind: AgentKind, access: Access, resume: Option<&str>) -> RunSpec {
         RunSpec { kind, cwd: "/srv/my app".into(), access, resume: resume.map(String::from), run_id: "r1a2".into() }
     }
@@ -366,6 +391,21 @@ mod tests {
         assert!(c.contains("/tmp/agentisland-r1a2.pid"));
         assert!(c.contains("; exec claude -p"), "exec keeps the pid the pid file names");
         assert!(remote_command(&RunSpec { run_id: "../x".into(), ..spec(AgentKind::Claude, Access::Edit, None) }).is_err());
+        let chat = remote_command(&RunSpec { run_id: "cab12t3".into(), ..spec(AgentKind::Codex, Access::Edit, None) }).unwrap();
+        assert!(chat.contains("rm -f /tmp/agentisland-cab12t*.pid; echo $$ > /tmp/agentisland-cab12t3.pid"), "earlier turns' files go first: {chat}");
+        assert_eq!(earlier_turns_glob("livetest"), None, "not a chat turn: nothing removed");
+        assert_eq!(earlier_turns_glob("t3"), None);
+    }
+
+    #[test]
+    fn a_lent_proxy_opens_codexs_edit_sandbox_to_the_network() {
+        let edit = spec(AgentKind::Codex, Access::Edit, None);
+        assert!(!remote_command(&edit).unwrap().contains("network_access"), "closed unless a proxy is lent");
+        assert!(super::remote_command(&edit, true).unwrap().contains("-s workspace-write -c sandbox_workspace_write.network_access=true -"));
+        let resumed = spec(AgentKind::Codex, Access::Edit, Some("01a2-b3"));
+        assert!(super::remote_command(&resumed, true).unwrap().contains("network_access=true"), "a resumed run too");
+        assert!(!super::remote_command(&spec(AgentKind::Codex, Access::ReadOnly, None), true).unwrap().contains("network_access"), "read-only stays offline");
+        assert!(!super::remote_command(&spec(AgentKind::Claude, Access::Edit, None), true).unwrap().contains("network_access"));
     }
 
     #[test]

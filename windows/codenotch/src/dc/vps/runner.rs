@@ -3,6 +3,7 @@
 use super::agents::{parse_line, remote_command, stop_command, Ev, RunSpec};
 use super::chat::Runner;
 use super::shell::{run, spawn, ssh_args, ssh_exe};
+use super::tunnel;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,23 +23,38 @@ pub type Launch = Box<dyn Fn(&str, &str) -> (PathBuf, Vec<String>) + Send + Sync
 
 pub struct SshRunner {
     launch: Launch,
+    /// This machine's proxy port, lent to the VPS for git to GitHub while each run lasts (tunnel.rs).
+    github_proxy: Option<u16>,
 }
 
 impl SshRunner {
     pub fn new(config: PathBuf) -> Self {
-        SshRunner { launch: Box::new(move |host, remote| (ssh_exe(), ssh_args(&config, host, remote))) }
+        SshRunner { launch: Box::new(move |host, remote| (ssh_exe(), ssh_args(&config, host, remote))), github_proxy: None }
     }
 
     #[cfg(test)]
     pub fn with_launch(launch: Launch) -> Self {
-        SshRunner { launch }
+        SshRunner { launch, github_proxy: None }
+    }
+
+    pub fn with_github_proxy(mut self, local_port: Option<u16>) -> Self {
+        self.github_proxy = local_port;
+        self
+    }
+
+    /// The agent's ssh: with the forward and git's GitHub proxy when one is lent.
+    fn agent_launch(&self, host: &str, remote: &str) -> (PathBuf, Vec<String>) {
+        let Some(local) = self.github_proxy else { return (self.launch)(host, remote) };
+        let port = tunnel::pick_remote_port();
+        let (program, args) = (self.launch)(host, &tunnel::wrap(remote, port));
+        (program, tunnel::forward_args(port, local).into_iter().chain(args).collect())
     }
 }
 
 impl Runner for SshRunner {
     fn run(&self, host: &str, spec: &RunSpec, prompt: &str, on_event: &mut dyn FnMut(Ev), cancel: &AtomicBool) -> Result<(), String> {
-        let remote = remote_command(spec)?;
-        let (program, args) = (self.launch)(host, &remote);
+        let remote = remote_command(spec, self.github_proxy.is_some())?;
+        let (program, args) = self.agent_launch(host, &remote);
         let mut child = spawn(&program, &args, true)?;
 
         // Prompt in, then close stdin so the CLI starts
@@ -127,6 +143,19 @@ mod tests {
 
     fn spec(kind: AgentKind) -> RunSpec {
         RunSpec { kind, cwd: "/srv".into(), access: Access::Edit, resume: None, run_id: "r1".into() }
+    }
+
+    #[test]
+    fn a_lent_proxy_rides_on_the_agents_own_ssh() {
+        let echo: Launch = Box::new(|host, remote| (PathBuf::from("ssh"), vec![host.to_string(), remote.to_string()]));
+        let plain = SshRunner::with_launch(echo);
+        assert_eq!(plain.agent_launch("hk", "bash -lc x").1, vec!["hk".to_string(), "bash -lc x".into()], "nothing lent: as before");
+        let lent = SshRunner::with_launch(Box::new(|host, remote| (PathBuf::from("ssh"), vec![host.to_string(), remote.to_string()]))).with_github_proxy(Some(7897));
+        let (_, a) = lent.agent_launch("hk", "bash -lc x");
+        assert_eq!(a[0], "-R");
+        let port = a[1].strip_prefix("127.0.0.1:").and_then(|r| r.strip_suffix(":127.0.0.1:7897")).expect("VPS loopback → local proxy");
+        assert_eq!(a[2], "hk");
+        assert_eq!(a[3], format!("env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.proxy GIT_CONFIG_VALUE_0=http://127.0.0.1:{port} bash -lc x"));
     }
 
     /// A launcher that ignores the remote command and runs `cmd /C <script>` locally, recording

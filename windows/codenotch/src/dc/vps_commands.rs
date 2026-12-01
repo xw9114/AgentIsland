@@ -192,6 +192,44 @@ pub fn dc_vps_active() -> Option<String> {
     ACTIVE.lock().unwrap().clone()
 }
 
+/// Whether a VPS borrows this machine's proxy for GitHub (vps/tunnel.rs), and the local proxy
+/// that would carry it (none when the system proxy is off or not on this machine).
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct GithubProxy {
+    pub on: bool,
+    pub local_port: Option<u16>,
+}
+
+impl GithubProxy {
+    /// The port to lend a run: only when switched on and a local proxy is there.
+    pub fn lent(self) -> Option<u16> {
+        if self.on { self.local_port } else { None }
+    }
+}
+
+fn github_proxy(app: &AppHandle, alias: &str) -> GithubProxy {
+    let on = app.state::<AppState>().cfg.lock().unwrap().vps_github_proxy.iter().any(|a| a == alias);
+    GithubProxy { on, local_port: vps::tunnel::system_proxy_port() }
+}
+
+/// Lets a VPS's agents reach GitHub through this machine's proxy while they run (or stops it).
+#[tauri::command]
+pub fn dc_vps_github_proxy_set(app: AppHandle, alias: String, on: bool) -> Result<GithubProxy, String> {
+    if !vps::hosts(&folder(&app))?.iter().any(|h| h.alias == alias) {
+        return Err(format!("{alias} is not in the VPS folder"));
+    }
+    {
+        let st = app.state::<AppState>();
+        let mut cfg = st.cfg.lock().unwrap();
+        cfg.vps_github_proxy.retain(|a| a != &alias);
+        if on {
+            cfg.vps_github_proxy.push(alias.clone());
+        }
+        crate::config::save_checked(&cfg)?;
+    }
+    Ok(github_proxy(&app, &alias))
+}
+
 /// What the console shows for a picked VPS: one look over ssh, plus what this machine knows.
 #[derive(Serialize)]
 pub struct VpsView {
@@ -199,15 +237,17 @@ pub struct VpsView {
     pub snapshot: vps::snapshot::Snapshot,
     /// This VPS's t3 link here (local port, paired), once its t3 was opened.
     pub t3_link: Option<vps::t3::HostLink>,
+    pub github_proxy: GithubProxy,
 }
 
 #[tauri::command]
 pub async fn dc_vps_snapshot(app: AppHandle, alias: String) -> Result<VpsView, String> {
     let dir = folder(&app);
+    let gp = github_proxy(&app, &alias);
     blocking(move || {
         let snapshot = vps::snapshot::take(&dir, &alias)?;
         let t3_link = vps::t3::load(&vps::t3::links_file()).hosts.get(&alias).cloned();
-        Ok(VpsView { snapshot, t3_link })
+        Ok(VpsView { snapshot, t3_link, github_proxy: gp })
     })
     .await
 }
@@ -283,7 +323,7 @@ pub fn dc_chat_send(app: AppHandle, chat_id: String, message: String) -> Result<
     if c.is_busy() {
         return Err("still running".into());
     }
-    let runner = vps::runner::SshRunner::new(vps::config_file(&folder(&app)));
+    let runner = vps::runner::SshRunner::new(vps::config_file(&folder(&app))).with_github_proxy(github_proxy(&app, &c.spec.host).lent());
     let a = app.clone();
     let island = IslandMirror::new(&c.spec, &message);
     let emit: chat::Emit = Arc::new(move |e: chat::ChatEvent| {

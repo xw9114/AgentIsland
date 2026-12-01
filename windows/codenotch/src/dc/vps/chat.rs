@@ -1100,3 +1100,114 @@ mod tests {
         assert!(p[2].2.contains("【用户】写一个 CLI") && p[2].2.contains("总任务：再加 --version") && !p[2].2.contains("【用户】再加 --version"));
     }
 }
+
+/// A real agent CLI through the whole chat path: `AGENTISLAND_LIVE_VPS=<alias>
+/// AGENTISLAND_LIVE_AGENT=codex cargo test -- --ignored live_real_agent --nocapture`. Works in a
+/// fresh folder under /tmp on the VPS and removes it at the end; the agent must be installed and
+/// signed in there. Spends a few model calls.
+#[cfg(test)]
+mod live_real {
+    use super::*;
+    use crate::dc::vps::runner::SshRunner;
+    use crate::dc::vps::shell::{run, ssh_args, ssh_exe};
+    use crate::dc::vps::{config_file, vps_dir};
+
+    fn collect() -> (Emit, Arc<Mutex<Vec<ChatEvent>>>) {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let s = seen.clone();
+        let emit: Emit = Arc::new(move |e: ChatEvent| {
+            if let ChatEvent::Event { ev: Ev::Text { .. }, .. } = &e {
+            } else {
+                println!("{e:?}");
+            }
+            s.lock().unwrap().push(e);
+        });
+        (emit, seen)
+    }
+
+    fn replies(seen: &[ChatEvent]) -> String {
+        seen.iter()
+            .filter_map(|e| match e {
+                ChatEvent::Event { ev: Ev::Text { text, .. }, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("")
+    }
+
+    fn ended_ok(seen: &[ChatEvent]) -> bool {
+        seen.iter().any(|e| matches!(e, ChatEvent::ChatEnd { ok: true, .. }))
+    }
+
+    #[test]
+    #[ignore = "Runs a real agent CLI on a real VPS in a /tmp folder it removes; set AGENTISLAND_LIVE_VPS and AGENTISLAND_LIVE_AGENT"]
+    fn live_real_agent() {
+        let alias = std::env::var("AGENTISLAND_LIVE_VPS").expect("set AGENTISLAND_LIVE_VPS=<alias>");
+        let kind: AgentKind = serde_json::from_value(serde_json::Value::String(std::env::var("AGENTISLAND_LIVE_AGENT").unwrap_or_else(|_| "codex".into()))).expect("claude / codex / gemini");
+        let config = config_file(&vps_dir(None));
+        let ws = format!("/tmp/agentisland-live-{}", std::process::id());
+        let ssh = |cmd: &str| String::from_utf8_lossy(&run(&ssh_exe(), &ssh_args(&config, &alias, cmd), None, Duration::from_secs(30)).unwrap().stdout).into_owned();
+        ssh(&format!("mkdir -p {ws}"));
+        let runner = SshRunner::new(config.clone());
+        let spec = |mode, members: Vec<Member>| ChatSpec { host: alias.clone(), cwd: ws.clone(), files: vec![], access: Access::Edit, members, mode, max_rounds: 2, review: false };
+
+        // 1. One agent edits a file, then answers from its own session (resume)
+        let chat = Chat::new("clive1".into(), spec(Mode::Single, vec![Member { kind, role: String::new() }]));
+        let (emit, seen) = collect();
+        chat.send(&runner, &emit, "在当前目录创建文件 hello.txt，内容只有一行：hi agentisland。做完回复「完成」。").unwrap();
+        assert!(ended_ok(&seen.lock().unwrap()), "first turn ends well: {}", replies(&seen.lock().unwrap()));
+        assert_eq!(ssh(&format!("cat {ws}/hello.txt")).trim(), "hi agentisland", "the agent wrote the file on the VPS");
+        seen.lock().unwrap().clear();
+        chat.send(&runner, &emit, "你刚才创建的文件叫什么名字？只回复文件名。").unwrap();
+        let second = seen.lock().unwrap().clone();
+        assert!(ended_ok(&second));
+        assert!(replies(&second).contains("hello.txt"), "the session went on: {}", replies(&second));
+
+        // 2. A two-stage pipeline of the same CLI: the second stage sees the first one's work
+        let pipe = Chat::new("clive2".into(), spec(Mode::Pipeline, vec![Member { kind, role: "实现".into() }, Member { kind, role: "审查".into() }]));
+        let (emit, seen) = collect();
+        pipe.send(&runner, &emit, "在 notes.md 里写一行：TODO: ship it。审查环节只检查这个文件内容是否正确，回复「通过」或指出问题。").unwrap();
+        let ev = seen.lock().unwrap().clone();
+        let ends = ev.iter().filter(|e| matches!(e, ChatEvent::TurnEnd { ok: true, .. })).count();
+        let notes = ssh(&format!("cat {ws}/notes.md"));
+        ssh(&format!("rm -rf {ws}"));
+        assert!(ended_ok(&ev) && ends == 2, "both stages ended well ({ends}): {}", replies(&ev));
+        assert!(notes.contains("TODO: ship it"), "{notes}");
+    }
+}
+
+/// A real agent reaching GitHub through this machine's proxy (tunnel.rs), from a VPS that cannot
+/// reach it alone: `AGENTISLAND_LIVE_VPS=<alias> AGENTISLAND_LIVE_AGENT=codex
+/// AGENTISLAND_LIVE_ACCESS=edit|full cargo test -- --ignored live_real_agent_reaches_github --nocapture`.
+/// Needs the system proxy on here. Reads one ref from GitHub; writes nothing.
+#[cfg(test)]
+mod live_real_github {
+    use super::*;
+    use crate::dc::vps::runner::SshRunner;
+    use crate::dc::vps::{config_file, tunnel, vps_dir};
+
+    #[test]
+    #[ignore = "Runs a real agent on a real VPS that reads one ref from GitHub through this machine's proxy"]
+    fn live_real_agent_reaches_github() {
+        let alias = std::env::var("AGENTISLAND_LIVE_VPS").expect("set AGENTISLAND_LIVE_VPS=<alias>");
+        let kind: AgentKind = serde_json::from_value(serde_json::Value::String(std::env::var("AGENTISLAND_LIVE_AGENT").unwrap_or_else(|_| "codex".into()))).unwrap();
+        let access = match std::env::var("AGENTISLAND_LIVE_ACCESS").as_deref() { Ok("full") => Access::Full, _ => Access::Edit };
+        let local = tunnel::system_proxy_port().expect("turn the system proxy on here");
+        let runner = SshRunner::new(config_file(&vps_dir(None))).with_github_proxy(Some(local));
+        let spec = ChatSpec { host: alias, cwd: "/tmp".into(), files: vec![], access, members: vec![Member { kind, role: String::new() }], mode: Mode::Single, max_rounds: 1, review: false };
+        let chat = Chat::new("clivegh".into(), spec);
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let s = seen.clone();
+        let emit: Emit = Arc::new(move |e: ChatEvent| {
+            if !matches!(&e, ChatEvent::Event { ev: Ev::Text { .. }, .. }) {
+                println!("{e:?}");
+            }
+            s.lock().unwrap().push(e);
+        });
+        chat.send(&runner, &emit, "执行命令 git ls-remote https://github.com/git/git HEAD 。成功的话只回复输出里哈希的前 7 位；失败的话回复「失败：」加上报错原文。").unwrap();
+        let text: String = seen.lock().unwrap().iter().filter_map(|e| match e { ChatEvent::Event { ev: Ev::Text { text, .. }, .. } => Some(text.clone()), _ => None }).collect();
+        println!("== {access:?} → {text}");
+        let hash = text.split(|c: char| !c.is_ascii_hexdigit()).any(|w| w.len() >= 7);
+        assert!(hash && !text.contains("失败"), "the agent read GitHub through the forward: {text}");
+    }
+}

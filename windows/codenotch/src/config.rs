@@ -203,6 +203,9 @@ pub struct Config {
     /// The VPS folder (an OpenSSH config plus keys); none = ~/.ssh.
     #[serde(default)]
     pub vps_dir: Option<String>,
+    /// VPSes whose agents reach GitHub through this machine's proxy while they run (off by default).
+    #[serde(default)]
+    pub vps_github_proxy: Vec<String>,
 }
 
 fn default_taskbar_mode() -> String { "off".into() }
@@ -469,6 +472,7 @@ impl Default for Config {
             island_colors: Default::default(),
             relays: Vec::new(),
             vps_dir: None,
+            vps_github_proxy: Vec::new(),
         }
     }
 }

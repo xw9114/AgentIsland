@@ -361,3 +361,10 @@ test('durations and usage read short', () => {
   assert.equal(C.usageText(null), '');
   assert.equal(C.usageText({ total_kb: 0, used_kb: 0 }), '');
 });
+
+test('the GitHub-through-this-machine switch says what it does', () => {
+  assert.match(C.githubProxyNote({ on: false, local_port: 7897 }), /只在对话进行时/);
+  assert.equal(C.githubProxyNote({ on: true, local_port: null }), '本机没有开启系统代理（或不在本机），暂不生效');
+  assert.match(C.githubProxyNote({ on: true, local_port: 7897 }), /127\.0\.0\.1:7897.*Codex「可改文件」档位同时允许命令联网/);
+  assert.equal(C.githubProxyNote(null), '');
+});

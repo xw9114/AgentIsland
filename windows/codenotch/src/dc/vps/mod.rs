@@ -12,6 +12,7 @@ pub mod store;
 pub mod sshconfig;
 pub mod t3;
 pub mod transfer;
+pub mod tunnel;
 
 use serde::{Deserialize, Serialize};
 use shell::{login, run, ssh_args, ssh_exe};

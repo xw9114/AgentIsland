@@ -95,7 +95,7 @@ done
 for f in /tmp/{stem}-*.pid; do
   [ -r "$f" ] || continue
   n=${{f##*/{stem}-}}
-  printf 'ours\t%s\t%s\n' "${{n%.pid}}" "$(cat "$f" 2>/dev/null)"
+  printf 'ours\t%s\t%s\t%s\n' "${{n%.pid}}" "$(cat "$f" 2>/dev/null)" "$(( $(date +%s) - $(stat -c %Y "$f" 2>/dev/null || date +%s) ))"
 done
 true
 "#
@@ -117,7 +117,8 @@ pub fn take(dir: &Path, alias: &str) -> Result<Snapshot, String> {
 
 pub fn parse(out: &str) -> Snapshot {
     let mut s = Snapshot::default();
-    let mut ours: Vec<(String, u32)> = Vec::new();
+    // (run, pid, age of its pid file in seconds when known)
+    let mut ours: Vec<(String, u32, Option<u64>)> = Vec::new();
     for line in out.lines() {
         let line = line.trim_end_matches('\r');
         let Some((key, rest)) = line.split_once('\t') else { continue };
@@ -163,16 +164,19 @@ pub fn parse(out: &str) -> Snapshot {
                 });
             }
             "ours" => {
-                let (run, pid) = rest.split_once('\t').unwrap_or((rest, ""));
+                let mut f = rest.split('\t');
+                let (run, pid) = (f.next().unwrap_or(""), f.next().unwrap_or(""));
+                let age = f.next().and_then(|a| a.trim().parse().ok());
                 if let Ok(pid) = pid.trim().parse() {
-                    ours.push((run.trim().to_string(), pid));
+                    ours.push((run.trim().to_string(), pid, age));
                 }
             }
             _ => {}
         }
     }
     for p in &mut s.procs {
-        p.run = ours.iter().find(|(_, pid)| *pid == p.pid).map(|(r, _)| r.clone());
+        // A file older than its process is a leftover whose pid someone else has taken since
+        p.run = ours.iter().find(|(_, pid, age)| *pid == p.pid && age.is_none_or(|a| p.elapsed_s <= a + 5)).map(|(r, _, _)| r.clone());
         p.chat = p.chat_id().map(str::to_string);
     }
     s
@@ -254,8 +258,9 @@ proc\t5100\t10\t/home/ubuntu\t/usr/bin/node /usr/lib/node_modules/@google/gemini
 proc\t5200\t1\t/home/ubuntu\tgrep -E claude|codex|gemini|t3\n\
 proc\t5300\t1\t/home/ubuntu\tbash -lc printf 'cli' ; for a in claude codex gemini t3\n\
 proc\t5400\t900\t/home/ubuntu\tvim claude.md\n\
-ours\tc0a1b2c3d4e5ft2\t4242\n\
-ours\tcdeadbeef0000t1\t9999\n";
+ours\tc0a1b2c3d4e5ft2\t4242\t70\n\
+ours\tcdeadbeef0000t1\t9999\t5\n\
+ours\tcold0t1\t5100\t3\n";
 
     #[test]
     fn a_look_is_read_line_by_line() {
@@ -280,7 +285,9 @@ ours\tcdeadbeef0000t1\t9999\n";
         assert_eq!(s.procs[0].cwd, "/home/ubuntu/app");
         assert_eq!(s.procs[1].port, Some(3773));
         assert_eq!(s.procs[1].cwd, "", "another user's cwd is unreadable");
-        assert_eq!(s.procs[2].run, None, "the user's own gemini");
+        assert_eq!(s.procs[2].run, None, "the user's own gemini, though a leftover pid file names its pid");
+        // An old-style line without the age still links
+        assert_eq!(parse("proc\t7\t9\t/w\tcodex exec -\nours\tcab1t1\t7\n").procs[0].chat.as_deref(), Some("cab1"));
     }
 
     #[test]

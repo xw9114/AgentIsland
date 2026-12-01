@@ -554,7 +554,18 @@
     };
   }
 
-  const api = { durationText, usageText, chatsOn, chatToFollow, historyFor, vpsOverview, sortHosts, shortTime, timeAgo, mentionText, visibleEntries, typeAhead, matchHost, hostDot, reachTip, reachSummary, chatTotals, transcriptMarkdown, jobLandsIn, memberLabels, addressedTo, mentionMatches, withMention, memberStates, elapsedText, zhError, escHtml, renderMarkdown, formatSize, joinPath, parentPath, crumbs, memberColor, reduceChat, reasonText, metaText, chatSpec, AGENTS };
+  /**
+   * The line under the "GitHub through this machine" switch: what it does now, from
+   * {on, local_port} (dc_vps_github_proxy_set / the card's look).
+   */
+  function githubProxyNote(gp) {
+    if (!gp) return '';
+    if (!gp.on) return 'AI 对话时，这台 VPS 上的 git 借本机代理访问 GitHub（只在对话进行时）';
+    if (!gp.local_port) return '本机没有开启系统代理（或不在本机），暂不生效';
+    return `生效中：git → github.com 经本机 127.0.0.1:${gp.local_port}；Codex「可改文件」档位同时允许命令联网`;
+  }
+
+  const api = { githubProxyNote, durationText, usageText, chatsOn, chatToFollow, historyFor, vpsOverview, sortHosts, shortTime, timeAgo, mentionText, visibleEntries, typeAhead, matchHost, hostDot, reachTip, reachSummary, chatTotals, transcriptMarkdown, jobLandsIn, memberLabels, addressedTo, mentionMatches, withMention, memberStates, elapsedText, zhError, escHtml, renderMarkdown, formatSize, joinPath, parentPath, crumbs, memberColor, reduceChat, reasonText, metaText, chatSpec, AGENTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined' || !window.__TAURI__) return;
 
@@ -802,6 +813,20 @@
     t3.appendChild(el('span', null, !o.t3.installed ? 't3code：未安装' : o.t3.port ? `t3code：运行中（端口 ${o.t3.port}）${o.t3.paired ? '，已配对' : ''}` : 't3code：已安装，未运行'));
     t3.appendChild(actButton('在 t3code 中打开', 't3', () => invoke('dc_t3_open', { alias }).catch(e => toast(String(e), true))));
     box.appendChild(t3);
+
+    // GitHub through this machine's proxy, for a VPS whose own network cannot reach it
+    const gp = v.data.github_proxy || { on: false, local_port: null };
+    const net = el('div', 'vv-net'); net.dataset.on = gp.on ? '1' : '0';
+    const lab = el('label', null); const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!gp.on; cb.dataset.act = 'github-proxy';
+    cb.onchange = async () => {
+      cb.disabled = true;
+      try { v.data.github_proxy = await invoke('dc_vps_github_proxy_set', { alias, on: cb.checked }); }
+      catch (e) { toast(String(e), true); }
+      renderView();
+    };
+    lab.append(cb, document.createTextNode(' 经本机代理访问 GitHub'));
+    net.append(lab, el('span', 'vv-note', githubProxyNote(gp)));
+    box.appendChild(net);
 
     const chats = el('div', 'vv-chats');
     chats.appendChild(el('span', null, o.chats.total ? `本机与它的对话：${o.chats.total} 个${o.chats.busy ? `，${o.chats.busy} 个运行中` : ''}` : '本机还没和它对话过'));

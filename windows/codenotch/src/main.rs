@@ -2424,6 +2424,7 @@ fn main() {
             dc::vps_commands::dc_vps_snapshot,
             dc::vps_commands::dc_vps_activate,
             dc::vps_commands::dc_vps_active,
+            dc::vps_commands::dc_vps_github_proxy_set,
             dc::vps_commands::dc_vps_ls,
             dc::vps_commands::dc_transfer_start,
             dc::vps_commands::dc_transfer_list,
