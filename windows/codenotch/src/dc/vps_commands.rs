@@ -22,9 +22,15 @@ fn transfers() -> &'static Arc<transfer::Transfers> {
     T.get_or_init(|| Arc::new(transfer::Transfers::default()))
 }
 
-fn chats() -> &'static Mutex<HashMap<String, Arc<chat::Chat>>> {
-    static C: OnceLock<Mutex<HashMap<String, Arc<chat::Chat>>>> = OnceLock::new();
-    C.get_or_init(|| Mutex::new(HashMap::new()))
+type ChatMap = Mutex<HashMap<String, Arc<chat::Chat>>>;
+static CHATS: OnceLock<ChatMap> = OnceLock::new();
+
+/// Open chats, starting with the ones saved by earlier runs of the app.
+fn chats() -> &'static ChatMap {
+    CHATS.get_or_init(|| {
+        let saved = vps::store::load_all(&vps::store::chats_dir());
+        Mutex::new(saved.into_iter().map(|s| (s.id.clone(), Arc::new(chat::Chat::from_saved(s)))).collect())
+    })
 }
 
 /// ssh calls block for seconds; keep them off the async runtime's worker threads.
@@ -56,10 +62,16 @@ fn open_console_now(app: &AppHandle) -> Result<(), String> {
         let _ = w.set_focus();
         return Ok(());
     }
+    // Fit the screen it opens on: at 150 % a fixed 1320×820 runs under the taskbar on a 1080p panel
+    let (w, h) = console_size(app.primary_monitor().ok().flatten().map(|m| {
+        let s = m.scale_factor();
+        let a = m.work_area().size;
+        (a.width as f64 / s, a.height as f64 / s)
+    }));
     tauri::WebviewWindowBuilder::new(app, CONSOLE, tauri::WebviewUrl::App("agentisland/console.html".into()))
         .title(format!("{} · 控制台", agentisland_brand::APP_NAME))
-        .inner_size(1320.0, 820.0)
-        .min_inner_size(960.0, 600.0)
+        .inner_size(w, h)
+        .min_inner_size(900.0_f64.min(w), 560.0_f64.min(h))
         .resizable(true)
         .center()
         .focused(true)
@@ -211,10 +223,12 @@ pub fn dc_chat_send(app: AppHandle, chat_id: String, message: String) -> Result<
     }
     let runner = vps::runner::SshRunner::new(vps::config_file(&folder(&app)));
     let a = app.clone();
+    let island = IslandMirror::new(&c.spec, &message);
     let emit: chat::Emit = Arc::new(move |e: chat::ChatEvent| {
         let _ = a.emit("dc://chat", &e);
+        island.feed(&a, &e);
         // Agent runs take minutes: flash the console in the taskbar when one ends out of sight
-        if matches!(e, chat::ChatEvent::ChatEnd { .. }) {
+        if matches!(e, chat::ChatEvent::ChatEnd { .. } | chat::ChatEvent::Gate { .. }) {
             if let Some(w) = a.get_webview_window(CONSOLE) {
                 if !w.is_focused().unwrap_or(true) {
                     let _ = w.request_user_attention(Some(tauri::UserAttentionType::Informational));
@@ -224,8 +238,25 @@ pub fn dc_chat_send(app: AppHandle, chat_id: String, message: String) -> Result<
     });
     std::thread::spawn(move || {
         let _ = c.send(&runner, &emit, &message);
+        // Kept for the history list and for going on after a restart — unless it was deleted
+        // while it ran, which must not bring it back
+        if still_open(&c.id) {
+            if let Err(e) = vps::store::save(&vps::store::chats_dir(), &c.saved()) {
+                crate::applog(&format!("chat save: {e}"));
+            }
+        }
     });
     Ok(())
+}
+
+/// The user's answer to a pipeline waiting between two stages.
+#[tauri::command]
+pub fn dc_chat_gate(chat_id: String, go: bool, note: String) -> Result<(), String> {
+    if note.chars().count() > 20_000 {
+        return Err("message too long".into());
+    }
+    let c = chats().lock().unwrap().get(&chat_id).cloned().ok_or("no such chat")?;
+    c.answer_gate(go, &note)
 }
 
 #[tauri::command]
@@ -259,14 +290,45 @@ pub struct ChatInfo {
     pub spec: chat::ChatSpec,
     pub busy: bool,
     pub created_ms: u64,
+    pub title: String,
 }
 
-/// Chats still open (they keep running while the console window is closed), newest first.
+/// Every chat (running, finished, or saved by an earlier run), newest first.
 #[tauri::command]
 pub fn dc_chat_list() -> Vec<ChatInfo> {
-    let mut out: Vec<ChatInfo> = chats().lock().unwrap().values().map(|c| ChatInfo { id: c.id.clone(), spec: c.spec.clone(), busy: c.is_busy(), created_ms: c.created_ms }).collect();
+    let mut out: Vec<ChatInfo> = chats()
+        .lock()
+        .unwrap()
+        .values()
+        .map(|c| ChatInfo { id: c.id.clone(), spec: c.spec.clone(), busy: c.is_busy(), created_ms: c.created_ms, title: c.title() })
+        .collect();
     out.sort_by_key(|c| std::cmp::Reverse(c.created_ms));
     out
+}
+
+/// Removes a chat from the history (stopping it first if it runs).
+#[tauri::command]
+pub fn dc_chat_delete(app: AppHandle, chat_id: String) -> bool {
+    let c = chats().lock().unwrap().remove(&chat_id);
+    if let Some(c) = &c {
+        c.stop();
+    }
+    vps::store::delete(&vps::store::chats_dir(), &chat_id);
+    // Its session leaves the island too
+    let gone = {
+        let st = app.state::<AppState>();
+        let mut store = st.store.lock().unwrap();
+        store.dismiss(&format!("{ISLAND_PREFIX}{chat_id}"))
+    };
+    if gone {
+        crate::broadcast(&app);
+    }
+    c.is_some()
+}
+
+/// Whether a chat is still in the history (not deleted while its run went on).
+fn still_open(chat_id: &str) -> bool {
+    chats().lock().unwrap().contains_key(chat_id)
 }
 
 /// What a chat has said so far, for a console that was closed meanwhile.
@@ -326,4 +388,265 @@ pub async fn dc_fs_remove(app: AppHandle, host: String, path: String) -> Result<
 pub async fn dc_fs_read(app: AppHandle, host: String, path: String) -> Result<ops::Preview, String> {
     let vdir = folder(&app);
     blocking(move || if host.is_empty() { ops::local_read(&path) } else { vps::remote_op(&vdir, &host, &ops::read_cmd(&path)?).map(|b| ops::preview_from(&b)) }).await
+}
+
+/// The console's first size in logical pixels: 1320×820 when it fits, else 92 % of the work area
+/// (title bar and borders come on top of the inner size).
+fn console_size(work_area: Option<(f64, f64)>) -> (f64, f64) {
+    const W: f64 = 1320.0;
+    const H: f64 = 820.0;
+    match work_area {
+        Some((aw, ah)) if aw > 0.0 && ah > 0.0 => (W.min(aw * 0.92), H.min(ah * 0.92 - 40.0)),
+        _ => (W, H),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::console_size;
+
+    #[test]
+    fn console_fits_the_work_area() {
+        assert_eq!(console_size(None), (1320.0, 820.0));
+        assert_eq!(console_size(Some((2560.0, 1400.0))), (1320.0, 820.0), "big screens get the full size");
+        // 1920×1080 at 150 %: 1280×(1080-48)/1.5 = 1280×688 logical
+        let (w, h) = console_size(Some((1280.0, 688.0)));
+        assert!(w <= 1280.0 * 0.92 && h + 40.0 <= 688.0, "{w}×{h}");
+    }
+}
+
+/// Which VPSes answer on their ssh port right now (no login).
+#[tauri::command]
+pub async fn dc_vps_reach(app: AppHandle) -> Result<Vec<vps::Reach>, String> {
+    let dir = folder(&app);
+    blocking(move || vps::reach_all(&dir)).await
+}
+
+/// The app is quitting: agents still running on a VPS would carry on there with no one to stop
+/// them (a dropped ssh does not end them), so each gets its stop command. In parallel, a few
+/// seconds at most, so quitting never hangs on an unreachable VPS.
+pub fn stop_all_on_exit(app: &AppHandle) {
+    // Nothing was ever loaded (the console never opened): nothing can be running, and reading every
+    // saved chat from disk just to find that out would only slow quitting down
+    let Some(map) = CHATS.get() else { return };
+    let runs: Vec<(String, String)> = map.lock().unwrap().values().filter_map(|c| {
+        c.stop();
+        c.active_run()
+    }).collect();
+    if runs.is_empty() {
+        return;
+    }
+    vps::stop_runs(&vps::config_file(&folder(app)), runs);
+}
+
+// ---------------------------------------------------------------- the island
+
+/// Mirrors a VPS chat onto the island as one session ("vps-<chat id>"): running while an agent
+/// works (its last tool as the activity line), done/unread when the chat ends, error when it
+/// failed. The ring is the speaking agent's, so a finished Codex run badges the Codex ring.
+struct IslandMirror {
+    host: String,
+    cwd: String,
+    prompt: String,
+    kinds: Vec<vps::agents::AgentKind>,
+    speaking: Mutex<usize>,
+}
+
+pub const ISLAND_PREFIX: &str = "vps-";
+
+fn kind_ring(k: vps::agents::AgentKind) -> &'static str {
+    match k {
+        vps::agents::AgentKind::Claude => "claude",
+        vps::agents::AgentKind::Codex => "codex",
+        vps::agents::AgentKind::Gemini => "gemini",
+    }
+}
+
+/// The island's view of one chat event: (hook event, tool, detail), or None to leave it alone.
+fn island_event(e: &chat::ChatEvent) -> Option<(&'static str, String, String)> {
+    use vps::agents::Ev;
+    match e {
+        chat::ChatEvent::TurnStart { .. } => Some(("running", String::new(), String::new())),
+        chat::ChatEvent::Event { ev: Ev::Tool { name, detail }, .. } => Some(("running", name.clone(), detail.clone())),
+        chat::ChatEvent::ChatEnd { ok: true, .. } => Some(("done", String::new(), String::new())),
+        chat::ChatEvent::ChatEnd { ok: false, reason, .. } if reason == "stopped" => Some(("done", String::new(), String::new())),
+        chat::ChatEvent::ChatEnd { ok: false, .. } => Some(("stop_failure", String::new(), String::new())),
+        // Waiting on the user between two stages, like an approval
+        chat::ChatEvent::Gate { next, .. } => Some(("attention", String::new(), next.clone())),
+        _ => None,
+    }
+}
+
+impl IslandMirror {
+    fn new(spec: &chat::ChatSpec, message: &str) -> Self {
+        IslandMirror { host: spec.host.clone(), cwd: spec.cwd.clone(), prompt: message.to_string(), kinds: spec.members.iter().map(|m| m.kind).collect(), speaking: Mutex::new(0) }
+    }
+
+    fn title(&self) -> String {
+        let base = self.cwd.trim_end_matches('/').rsplit('/').find(|p| !p.is_empty()).unwrap_or("/");
+        format!("{} · {base}", self.host)
+    }
+
+    fn feed(&self, app: &AppHandle, e: &chat::ChatEvent) {
+        let chat_id = match e {
+            chat::ChatEvent::User { chat_id, .. }
+            | chat::ChatEvent::TurnStart { chat_id, .. }
+            | chat::ChatEvent::Event { chat_id, .. }
+            | chat::ChatEvent::TurnEnd { chat_id, .. }
+            | chat::ChatEvent::ChatEnd { chat_id, .. }
+            | chat::ChatEvent::Gate { chat_id, .. } => chat_id.clone(),
+        };
+        if let chat::ChatEvent::TurnStart { member, .. } = e {
+            *self.speaking.lock().unwrap() = *member;
+        }
+        let Some((what, tool, detail)) = island_event(e) else { return };
+        // Deleted while it ran: the events still coming in must not put it back on the island
+        if !still_open(&chat_id) {
+            return;
+        }
+        let kind = self.kinds.get(*self.speaking.lock().unwrap()).copied().unwrap_or(vps::agents::AgentKind::Claude);
+        let id = format!("{ISLAND_PREFIX}{chat_id}");
+        let ev = crate::state::HookEvent {
+            e: what.to_string(),
+            session_id: id.clone(),
+            ppid: 0,
+            cwd: format!("{}:{}", self.host, self.cwd),
+            prompt: self.prompt.clone(),
+            message: match what {
+                "stop_failure" => "VPS".into(),
+                "attention" => format!("等你确认后交给：{detail}"),
+                _ => String::new(),
+            },
+            tool_name: tool,
+            tool_cmd: if what == "attention" { String::new() } else { detail },
+            model: format!("{} @ {}", kind.label(), self.host),
+            src: "hook",
+        };
+        let changed = {
+            let st = app.state::<AppState>();
+            let mut store = st.store.lock().unwrap();
+            let a = store.apply(ev);
+            let b = store.set_meta(&id, &self.title(), kind_ring(kind));
+            a || b
+        };
+        if changed {
+            crate::broadcast(app);
+        }
+    }
+}
+
+fn pending_focus() -> &'static Mutex<Option<String>> {
+    static P: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    P.get_or_init(|| Mutex::new(None))
+}
+
+/// A click on a VPS session in the island: the console, showing that chat. False for any other
+/// session (the caller then focuses its terminal as before).
+pub fn focus_vps_session(app: &AppHandle, session_id: &str) -> bool {
+    let Some(chat_id) = session_id.strip_prefix(ISLAND_PREFIX) else { return false };
+    *pending_focus().lock().unwrap() = Some(chat_id.to_string());
+    let _ = app.emit("dc://chat-focus", chat_id);
+    let _ = dc_open_console(app.clone());
+    true
+}
+
+/// The chat the island asked the console to show, once (a console opened by that click reads it
+/// when it loads; one already open hears `dc://chat-focus`).
+#[tauri::command]
+pub fn dc_chat_focus_take() -> Option<String> {
+    pending_focus().lock().unwrap().take()
+}
+
+#[cfg(test)]
+mod island_tests {
+    use super::*;
+    use crate::dc::vps::agents::Ev;
+
+    #[test]
+    fn chat_events_map_to_island_states() {
+        let ev = |e| island_event(&e).map(|(w, t, _)| (w, t));
+        assert_eq!(ev(chat::ChatEvent::TurnStart { chat_id: "c1".into(), turn: 1, member: 0, label: "Codex".into(), stage: String::new() }), Some(("running", String::new())));
+        assert_eq!(ev(chat::ChatEvent::Event { chat_id: "c1".into(), turn: 1, member: 0, ev: Ev::Tool { name: "shell".into(), detail: "ls".into() } }), Some(("running", "shell".to_string())));
+        assert_eq!(ev(chat::ChatEvent::Event { chat_id: "c1".into(), turn: 1, member: 0, ev: Ev::Text { text: "x".into(), delta: false } }), None, "text does not churn the island");
+        assert_eq!(ev(chat::ChatEvent::ChatEnd { chat_id: "c1".into(), ok: true, reason: "done".into() }), Some(("done", String::new())));
+        assert_eq!(ev(chat::ChatEvent::ChatEnd { chat_id: "c1".into(), ok: false, reason: "stopped".into() }), Some(("done", String::new())), "stopping is not an error");
+        assert_eq!(ev(chat::ChatEvent::ChatEnd { chat_id: "c1".into(), ok: false, reason: "stage 2 (实现) failed".into() }), Some(("stop_failure", String::new())));
+        let gate = island_event(&chat::ChatEvent::Gate { chat_id: "c1".into(), stage: 0, done: "规划".into(), next: "实现（Codex）".into() });
+        assert_eq!(gate, Some(("attention", String::new(), "实现（Codex）".to_string())), "waiting between stages asks for the user");
+    }
+
+    #[test]
+    fn titles_and_rings() {
+        let spec = chat::ChatSpec { host: "hk".into(), cwd: "/srv/app/".into(), files: vec![], access: Default::default(), members: vec![], mode: chat::Mode::Single, max_rounds: 1, review: false };
+        assert_eq!(IslandMirror::new(&spec, "").title(), "hk · app");
+        assert_eq!(kind_ring(vps::agents::AgentKind::Gemini), "gemini");
+    }
+
+    #[test]
+    fn only_vps_sessions_are_ours() {
+        assert!("vps-c12ab".strip_prefix(ISLAND_PREFIX).is_some());
+        assert!("2f3a-claude-session".strip_prefix(ISLAND_PREFIX).is_none());
+    }
+}
+
+/// The public key of a host's IdentityFile (`<key>.pub`), `~` meaning the user's folder.
+fn host_public_key(entry: &vps::sshconfig::HostEntry) -> Result<String, String> {
+    let id = entry.identity_file.as_deref().ok_or("this host has no IdentityFile in the config")?;
+    let path = match id.strip_prefix("~/").or_else(|| id.strip_prefix("~\\")) {
+        Some(rest) => dirs::home_dir().ok_or("no home folder")?.join(rest),
+        None => std::path::PathBuf::from(id),
+    };
+    let text = std::fs::read_to_string(format!("{}.pub", path.display())).map_err(|e| format!("{}.pub: {e}", path.display()))?;
+    let key = text.lines().next().unwrap_or("").trim().to_string();
+    if !(key.starts_with("ssh-") || key.starts_with("ecdsa-") || key.starts_with("sk-")) {
+        return Err("the .pub file does not hold an OpenSSH public key".into());
+    }
+    Ok(key)
+}
+
+/// Opens a terminal that logs in with the password once and installs the host's public key in
+/// ~/.ssh/authorized_keys, so the user never has to paste the command themselves.
+#[tauri::command]
+pub fn dc_vps_install_key(app: AppHandle, alias: String) -> Result<(), String> {
+    let dir = folder(&app);
+    let entry = vps::hosts(&dir)?.into_iter().find(|h| h.alias == alias).ok_or_else(|| format!("{alias} is not in the VPS folder"))?;
+    let key = host_public_key(&entry)?;
+    let remote = format!(
+        "{}; echo; echo 'AgentIsland: public key installed, this window can be closed.'; sleep 6",
+        vps::sshconfig::install_command(&key)
+    );
+    let mut cmd = std::process::Command::new(vps::shell::ssh_exe());
+    // A password is what this is for: the key is not there yet
+    cmd.arg("-F").arg(vps::config_file(&dir)).arg("-o").arg("PreferredAuthentications=keyboard-interactive,password").arg("-t").arg("--").arg(&alias).arg(remote);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0000_0010); // CREATE_NEW_CONSOLE
+    }
+    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+
+#[cfg(test)]
+mod key_tests {
+    use super::host_public_key;
+    use crate::dc::vps::sshconfig::HostEntry;
+
+    fn entry(identity: Option<String>) -> HostEntry {
+        HostEntry { alias: "hk".into(), hostname: None, user: None, port: None, identity_file: identity, proxied: false }
+    }
+
+    #[test]
+    fn reads_the_public_half_of_the_identity() {
+        let d = std::env::temp_dir().join(format!("agentisland-key-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let key = d.join("hk_ed25519");
+        std::fs::write(d.join("hk_ed25519.pub"), "ssh-ed25519 AAAAC3Nz agentisland-hk\n").unwrap();
+        assert_eq!(host_public_key(&entry(Some(key.to_string_lossy().into_owned()))).unwrap(), "ssh-ed25519 AAAAC3Nz agentisland-hk");
+        std::fs::write(d.join("bad.pub"), "-----BEGIN OPENSSH PRIVATE KEY-----\n").unwrap();
+        assert!(host_public_key(&entry(Some(d.join("bad").to_string_lossy().into_owned()))).is_err(), "never a private key");
+        assert!(host_public_key(&entry(None)).is_err());
+        assert!(host_public_key(&entry(Some(d.join("missing").to_string_lossy().into_owned()))).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

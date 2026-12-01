@@ -135,9 +135,19 @@
 
   /** The ring a provider's badge sits on: its first cell (a second Claude account is `claude@work`). */
   function badgeCellFor(list, base) {
-    const p = (Array.isArray(list) ? list : []).find(x => x && x.base === base);
-    return p ? p.id : null;
+    const items = (Array.isArray(list) ? list : []).filter(Boolean);
+    const own = items.find(x => x.base === base);
+    if (own) return own.id;
+    // No ring of its own (Codex used through a relay, say): the relay ring marked as that AI, else
+    // the relay pool ring of its upstream platform
+    const marked = items.find(x => typeof x.id === 'string' && x.id.startsWith('relay:') && x.mark === base);
+    if (marked) return marked.id;
+    const platform = RELAY_PLATFORM[base];
+    const pool = platform && items.find(x => typeof x.id === 'string' && x.id.startsWith('relay:') && x.id.endsWith(':' + platform));
+    return pool ? pool.id : null;
   }
+  /** sub2api's platform names for the AIs that have rings. */
+  const RELAY_PLATFORM = { claude: 'anthropic', codex: 'openai', gemini: 'gemini' };
 
   const api = { islandState, badgeText, safeColor, colorVars, langOf, approvalModel, secondsLeft, badgeCorner, needsSeen, ringBadges, badgeCellFor, TEXT, DEFAULT_COLORS, SEEN_AFTER_MS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

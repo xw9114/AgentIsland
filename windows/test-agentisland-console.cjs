@@ -179,3 +179,126 @@ test('totals and the Markdown export', () => {
   assert.match(md, /## Gemini CLI（审查） ✗/);
   assert.match(md, /第 2 环节（审查）失败，流水线已停止\n$/);
 });
+
+test('host dots: a login probe outranks a port check', () => {
+  assert.equal(C.hostDot({ agents: [] }, { state: 'down' }), 'ok');
+  assert.equal(C.hostDot({ error: 'x' }, { state: 'up' }), 'bad');
+  assert.equal(C.hostDot(null, { state: 'up', ms: 30 }), 'up');
+  assert.equal(C.hostDot(null, { state: 'down' }), 'down');
+  assert.equal(C.hostDot(null, { state: 'unknown' }), '');
+  assert.equal(C.hostDot(null, null), '');
+  assert.equal(C.reachSummary([{ state: 'up' }, { state: 'down' }, { state: 'unknown' }]), '在线 1/3');
+  assert.equal(C.reachSummary([]), '');
+  assert.match(C.reachTip({ state: 'up', ms: 42 }), /42 ms/);
+});
+
+test('dotfiles hide unless asked for', () => {
+  const es = [{ name: '.bashrc' }, { name: 'app' }, { name: '.ssh' }];
+  assert.deepEqual(C.visibleEntries(es, false).map(e => e.name), ['app']);
+  assert.equal(C.visibleEntries(es, true).length, 3);
+  const win = [{ name: 'AppData', hidden: true }, { name: 'Desktop', hidden: false }];
+  assert.deepEqual(C.visibleEntries(win, false).map(e => e.name), ['Desktop'], 'Windows hidden attribute too');
+});
+
+test('type-ahead finds, continues and cycles like Explorer', () => {
+  const names = ['Cargo.toml', 'README.md', 'src', 'scripts', 'tests'];
+  assert.equal(C.typeAhead(names, 's', -1), 2, 'first s');
+  assert.equal(C.typeAhead(names, 's', 2), 3, 'next s');
+  assert.equal(C.typeAhead(names, 'ss', 3), 2, 'repeating a letter cycles and wraps');
+  assert.equal(C.typeAhead(names, 'sc', 2), 3, 'a longer prefix keeps the current match if it fits');
+  assert.equal(C.typeAhead(names, 'readme', 0), 1, 'case-insensitive');
+  assert.equal(C.typeAhead(names, 'zzz', 0), -1);
+  assert.equal(C.typeAhead([], 'a', -1), -1);
+});
+
+test('host filter matches alias, address and user words', () => {
+  const h = { alias: 'vps-a', hostname: '1.2.3.4', user: 'root' };
+  assert.ok(C.matchHost(h, ''));
+  assert.ok(C.matchHost(h, 'VPS'));
+  assert.ok(C.matchHost(h, 'root 1.2'));
+  assert.ok(!C.matchHost(h, 'ubuntu'));
+});
+
+test('files dragged into the message box become paths', () => {
+  assert.equal(C.mentionText('hk', '/srv/app', ['a.rs', 'b.rs']), '/srv/app/a.rs /srv/app/b.rs');
+  assert.equal(C.mentionText('hk', '/srv/my app', ['x.md']), '"/srv/my app/x.md"', 'spaces get quotes');
+  assert.equal(C.mentionText('hk', '/', ['etc']), '/etc');
+});
+
+test('history times read naturally', () => {
+  const now = Date.UTC(2026, 11, 1, 12, 0, 0);
+  assert.equal(C.timeAgo(now - 20e3, now), '刚刚');
+  assert.equal(C.timeAgo(now - 5 * 60e3, now), '5 分钟前');
+  assert.equal(C.timeAgo(now - 3 * 3600e3, now), '3 小时前');
+  assert.equal(C.timeAgo(now - 2 * 86400e3, now), '2 天前');
+  assert.match(C.timeAgo(now - 30 * 86400e3, now), /^\d+月\d+日$/);
+});
+
+test('file times fit a narrow column', () => {
+  const now = new Date(2026, 11, 1, 12, 0).getTime();
+  assert.equal(C.shortTime(new Date(2026, 10, 26, 22, 49).getTime(), now), '11/26 22:49');
+  assert.equal(C.shortTime(new Date(2025, 2, 1, 8, 5).getTime(), now), '2025/3/1');
+  assert.equal(C.shortTime(0, now), '');
+});
+
+test('hosts: online first, unknown next, offline last, config order kept', () => {
+  const hosts = ['a', 'b', 'c', 'd', 'e'].map(alias => ({ alias }));
+  const reach = { a: { state: 'down' }, b: { state: 'up' }, c: { state: 'unknown' }, d: { state: 'up' } };
+  const probes = { e: { error: 'refused' } };
+  assert.deepEqual(C.sortHosts(hosts, probes, reach).map(h => h.alias), ['b', 'd', 'c', 'a', 'e']);
+  assert.deepEqual(C.sortHosts(hosts, {}, {}).map(h => h.alias), ['a', 'b', 'c', 'd', 'e'], 'nothing known: config order');
+  assert.deepEqual(C.sortHosts(hosts, { a: { agents: [] } }, reach).map(h => h.alias)[0], 'a', 'a working login outranks a port check');
+});
+
+test('a turn remembers when it started, for the running timer', () => {
+  const s = C.reduceChat(null, { kind: 'turn_start', turn: 1, member: 0, label: 'Codex', at: 12345 });
+  assert.equal(s.blocks[0].at, 12345);
+  assert.equal(C.reduceChat(null, { kind: 'turn_start', turn: 1, member: 0, label: 'Codex' }).blocks[0].at, 0, 'replayed events have no time');
+});
+
+test('@member addresses one member, as chat.rs reads it', () => {
+  const kinds = ['claude', 'codex', 'codex', 'gemini'];
+  assert.deepEqual(C.addressedTo(kinds, '@Claude Code 看看日志'), { member: 0, label: 'Claude Code', rest: '看看日志' });
+  assert.deepEqual(C.addressedTo(kinds, '@claude，看看日志').member, 0);
+  assert.deepEqual(C.addressedTo(kinds, '  ＠gemini: 写文档'), { member: 3, label: 'Gemini CLI', rest: '写文档' });
+  assert.equal(C.addressedTo(kinds, '@Codex #2 修测试').member, 2);
+  assert.equal(C.addressedTo(kinds, '@codex1 修测试').member, 1);
+  assert.equal(C.addressedTo(kinds, '@Codex 修测试'), null, 'two Codex: say which');
+  assert.equal(C.addressedTo(kinds, '@gemini'), null, 'nothing to say');
+  assert.equal(C.addressedTo(kinds, '请 @gemini 写文档'), null);
+  assert.equal(C.addressedTo(['claude'], '@claude hi'), null, 'a single chat has nobody to pick');
+});
+
+test('@ completion and the members strip', () => {
+  const kinds = ['claude', 'codex', 'gemini'];
+  assert.deepEqual(C.mentionMatches(kinds, '').map(m => m.label), ['Claude Code', 'Codex', 'Gemini CLI']);
+  assert.deepEqual(C.mentionMatches(kinds, 'c').map(m => m.member), [0, 1]);
+  assert.deepEqual(C.mentionMatches(kinds, 'claudec').map(m => m.member), [0]);
+  assert.deepEqual(C.mentionMatches(kinds, 'x'), []);
+  const labels = ['Claude Code', 'Codex'];
+  assert.equal(C.withMention('修测试', 'Codex', labels), '@Codex 修测试');
+  assert.equal(C.withMention('@Claude Code 修测试', 'Codex', labels), '@Codex 修测试', 'replaces the earlier name');
+  assert.equal(C.withMention('', 'Codex', labels), '@Codex ');
+  let s = null;
+  for (const e of [{ kind: 'user', text: 't' }, { kind: 'turn_start', turn: 1, member: 0, label: 'A' }, { kind: 'turn_end', turn: 1, member: 0, ok: true }, { kind: 'turn_start', turn: 2, member: 1, label: 'B' }]) s = C.reduceChat(s, e);
+  assert.deepEqual(C.memberStates(s, 3), ['ok', 'run', '']);
+  s = C.reduceChat(s, { kind: 'turn_end', turn: 2, member: 1, ok: false });
+  s = C.reduceChat(s, { kind: 'chat_end', ok: false, reason: 'Codex failed' });
+  assert.deepEqual(C.memberStates(s, 3), ['ok', 'bad', '']);
+  assert.equal(C.reasonText('Codex failed'), 'Codex 失败');
+});
+
+test('a pipeline waiting at a review gate', () => {
+  let s = null;
+  for (const e of [{ kind: 'user', text: 't' }, { kind: 'turn_start', turn: 1, member: 0, label: 'A', stage: '规划' }, { kind: 'turn_end', turn: 1, member: 0, ok: true }, { kind: 'gate', stage: 0, done: '规划', next: '实现（Codex）' }]) s = C.reduceChat(s, e);
+  assert.deepEqual(s.gate, { stage: 0, done: '规划', next: '实现（Codex）' });
+  assert.equal(s.running, true, 'still running while it waits');
+  assert.equal(C.reduceChat(s, { kind: 'turn_start', turn: 2, member: 1, label: 'B' }).gate, null, 'the next stage clears it');
+  assert.equal(C.reduceChat(s, { kind: 'chat_end', ok: true, reason: 'held after stage 1' }).gate, null);
+  assert.equal(C.reasonText('held after stage 1'), '第 1 环节后按你的决定停下');
+  assert.equal(C.zhError('not waiting for you'), '它现在没有在等你确认');
+  const base = { host: 'hk', cwd: '/srv', agents: ['claude', 'codex'], review: true };
+  assert.equal(C.chatSpec(Object.assign({ mode: 'pipeline' }, base)).review, true);
+  assert.equal(C.chatSpec(Object.assign({ mode: 'roundtable' }, base)).review, false, 'only a pipeline has stages to stop between');
+  assert.equal(C.chatSpec({ host: 'hk', cwd: '/srv', agents: ['claude'], review: true }).review, false);
+});

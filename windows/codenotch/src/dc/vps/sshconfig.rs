@@ -12,6 +12,8 @@ pub struct HostEntry {
     pub user: Option<String>,
     pub port: Option<u16>,
     pub identity_file: Option<String>,
+    /// Reached through ProxyJump / ProxyCommand: a direct port check says nothing about it.
+    pub proxied: bool,
 }
 
 fn is_pattern(alias: &str) -> bool {
@@ -46,7 +48,7 @@ pub fn parse(text: &str) -> Vec<HostEntry> {
                     if is_pattern(alias) || out.iter().any(|h| h.alias == alias) {
                         continue;
                     }
-                    out.push(HostEntry { alias: alias.to_string(), hostname: None, user: None, port: None, identity_file: None });
+                    out.push(HostEntry { alias: alias.to_string(), hostname: None, user: None, port: None, identity_file: None, proxied: false });
                     current.push(out.len() - 1);
                 }
             }
@@ -60,6 +62,7 @@ pub fn parse(text: &str) -> Vec<HostEntry> {
                         "user" if h.user.is_none() => h.user = Some(value.clone()),
                         "port" if h.port.is_none() => h.port = value.parse().ok(),
                         "identityfile" if h.identity_file.is_none() => h.identity_file = Some(value.clone()),
+                        "proxyjump" | "proxycommand" if !value.eq_ignore_ascii_case("none") => h.proxied = true,
                         _ => {}
                     }
                 }
@@ -124,7 +127,8 @@ pub fn render_block(h: &NewHost) -> String {
 /// What the user runs once on the server (or pastes into the provider's console) to let the key in.
 pub fn install_command(public_key: &str) -> String {
     let key = public_key.trim().replace('\'', "");
-    format!("mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '{key}' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys")
+    // Added once: running it again (a second click, a retry) does not stack duplicate lines
+    format!("mkdir -p ~/.ssh && chmod 700 ~/.ssh && {{ grep -qxF '{key}' ~/.ssh/authorized_keys 2>/dev/null || echo '{key}' >> ~/.ssh/authorized_keys; }} && chmod 600 ~/.ssh/authorized_keys")
 }
 
 #[cfg(test)]
@@ -216,7 +220,7 @@ Host box.local
     fn rendered_block_parses_back() {
         let b = render_block(&NewHost { alias: "hk".into(), hostname: "9.9.9.9".into(), user: "root".into(), port: 2222, identity_file: "C:/Users/me/.ssh/hk_ed25519".into() });
         let h = parse(&b);
-        assert_eq!(h, vec![HostEntry { alias: "hk".into(), hostname: Some("9.9.9.9".into()), user: Some("root".into()), port: Some(2222), identity_file: Some("C:/Users/me/.ssh/hk_ed25519".into()) }]);
+        assert_eq!(h, vec![HostEntry { alias: "hk".into(), hostname: Some("9.9.9.9".into()), user: Some("root".into()), port: Some(2222), identity_file: Some("C:/Users/me/.ssh/hk_ed25519".into()), proxied: false }]);
     }
 
     #[test]

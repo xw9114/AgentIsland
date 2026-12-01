@@ -141,8 +141,15 @@ test('the badge sits on the first ring of that AI', () => {
   const list = [{ id: 'codex', base: 'codex' }, { id: 'claude', base: 'claude' }, { id: 'claude@work', base: 'claude' }, { id: 'relay:r1:anthropic', base: 'relay' }];
   assert.equal(I.badgeCellFor(list, 'claude'), 'claude');
   assert.equal(I.badgeCellFor([{ id: 'claude@home', base: 'claude' }], 'claude'), 'claude@home', 'whatever the first Claude account is called');
-  assert.equal(I.badgeCellFor(list, 'gemini'), null, 'no ring, no badge');
+  assert.equal(I.badgeCellFor(list, 'gemini'), null, 'no ring and no relay for it: no badge');
   assert.equal(I.badgeCellFor(null, 'claude'), null);
+  // No ring of its own: a relay ring takes the badge
+  const relays = [{ id: 'claude', base: 'claude' }, { id: 'relay:r1', base: 'relay', mark: 'codex' }, { id: 'relay:r2:openai', base: 'relay' }, { id: 'relay:r2:gemini', base: 'relay' }];
+  assert.equal(I.badgeCellFor(relays, 'codex'), 'relay:r1', 'the relay marked Codex first');
+  assert.equal(I.badgeCellFor(relays.filter(x => x.id !== 'relay:r1'), 'codex'), 'relay:r2:openai', 'else the OpenAI pool');
+  assert.equal(I.badgeCellFor(relays, 'gemini'), 'relay:r2:gemini');
+  assert.equal(I.badgeCellFor(relays, 'claude'), 'claude', 'an own ring always wins');
+  assert.equal(I.badgeCellFor([{ id: 'relay:r3:openai', base: 'relay' }], 'grok'), null);
 });
 
 test('a provider named __proto__ cannot pollute Object.prototype', () => {

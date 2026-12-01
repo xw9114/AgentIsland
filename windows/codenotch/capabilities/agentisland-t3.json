@@ -1,0 +1,15 @@
+{
+  "identifier": "agentisland-t3",
+  "description": "[agentisland] The t3 window's own pages (the VPS picker and the start page): they hear connection progress. No `remote` section: the t3 web app the window loads from a VPS gets no IPC at all.",
+  "windows": [
+    "agentisland-t3"
+  ],
+  "webviews": [
+    "t3-panel",
+    "t3-main"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

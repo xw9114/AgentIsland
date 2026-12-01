@@ -67,7 +67,7 @@ jobs:
         run: node --test scripts/test-linux-notch.cjs
 
       - name: Test AgentIsland island, relay and console UI
-        run: node --test test-agentisland-island.cjs test-agentisland-relay.cjs test-agentisland-console.cjs
+        run: node --test test-agentisland-island.cjs test-agentisland-relay.cjs test-agentisland-console.cjs test-agentisland-t3panel.cjs
 
       - uses: dtolnay/rust-toolchain@stable
         with:

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>多 Agent</title>
+<!-- [agentisland] What the t3 window shows before a VPS is picked, and while one connects. -->
+<style>
+  :root{color-scheme:light dark;--bg:#0b0b0c;--fg:#ececf1;--dim:#8d8d96;--line:#26262b;--acc:#0A84FF;--bad:#FF453A}
+  @media (prefers-color-scheme:light){:root{--bg:#fafafa;--fg:#1c1c1e;--dim:#6b6b73;--line:#e4e4e9}}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  main{height:100%;display:flex;align-items:center;justify-content:center;padding:0 300px 0 32px;box-sizing:border-box}
+  .card{max-width:460px}
+  h1{font-size:22px;margin:0 0 10px;font-weight:650;letter-spacing:-.01em}
+  p{margin:0 0 10px;color:var(--dim);line-height:1.65}
+  ol{margin:14px 0 0;padding-left:20px;color:var(--dim);line-height:1.9}
+  code{font:12px ui-monospace,Consolas,monospace;padding:1px 6px;border-radius:5px;border:1px solid var(--line)}
+  #state{margin-top:18px;font-size:13px;min-height:20px}
+  #state.run{color:var(--acc)} #state.bad{color:var(--bad)}
+  .spin{display:inline-block;width:10px;height:10px;margin-right:8px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:r .8s linear infinite;vertical-align:-1px}
+  @keyframes r{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<main><div class="card">
+  <h1>在 VPS 上用 t3code 指挥多个 AI</h1>
+  <p>这里显示的是 VPS 上运行的 <b>t3code</b> 原版界面：子 agent、委派、并行线程、worktree 和审批都由它提供。</p>
+  <ol>
+    <li>在右侧浮窗里点一台 VPS；</li>
+    <li>它会在那台机器上启动 <code>t3 serve</code>（只监听 127.0.0.1），通过 ssh 端口转发连过来；</li>
+    <li>第一次连接时自动配对，之后直接打开。</li>
+  </ol>
+  <div id="state"></div>
+</div></main>
+<script>
+  // Progress of the connection the picker started
+  const STAGES = { starting: '在 VPS 上启动 t3…', tunnel: '建立端口转发…', pairing: '配对中…', 'install-check': '检查 VPS 环境…', 'install-download': '本机下载 t3…', 'install-upload': '上传到 VPS…', 'install-setup': '在 VPS 上安装…' };
+  const st = document.getElementById('state');
+  const T = window.__TAURI__;
+  if (T) T.event.listen('dc://t3', ev => {
+    const p = ev.payload || {};
+    if (STAGES[p.stage]) { st.className = 'run'; st.innerHTML = '<span class="spin"></span>'; st.append(`${p.alias}：${STAGES[p.stage]}${p.message ? ' ' + p.message : ''}`); }
+    else if (p.stage === 'error') { st.className = 'bad'; st.textContent = `${p.alias}：连接失败，详情见右侧浮窗`; }
+  }).catch(() => {});
+</script>
+</body>
+</html>

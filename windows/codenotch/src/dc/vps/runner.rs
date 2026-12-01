@@ -134,7 +134,7 @@ mod tests {
     fn fake(script: String, seen: Arc<Mutex<Vec<String>>>) -> SshRunner {
         SshRunner::with_launch(Box::new(move |_host, remote| {
             seen.lock().unwrap().push(remote.to_string());
-            if remote.starts_with("p=$(cat") {
+            if remote.contains("p=$(cat") {
                 return (PathBuf::from("cmd"), vec!["/C".into(), "exit 0".into()]);
             }
             (PathBuf::from("cmd"), vec!["/C".into(), script.clone()])
@@ -217,3 +217,66 @@ mod live {
         assert!(e.contains("not found"), "{e}");
     }
 }
+
+/// Real ssh, scripted agent: `AGENTISLAND_LIVE_VPS=<alias> cargo test -- --ignored live_stream`.
+/// The remote command is swapped for one that reads the prompt from stdin and answers in Claude's
+/// JSONL, so the whole path (stdin, streaming, parsing, exit) runs without any agent installed and
+/// without writing anything on the VPS.
+#[cfg(test)]
+mod live_stream {
+    use super::*;
+    use crate::dc::vps::agents::{Access, AgentKind};
+    use crate::dc::vps::{config_file, shell, vps_dir};
+
+    #[test]
+    #[ignore]
+    fn live_stream_over_real_ssh() {
+        let Ok(alias) = std::env::var("AGENTISLAND_LIVE_VPS") else { return };
+        let config = config_file(&vps_dir(None));
+        // Echoes the prompt's byte count back, so stdin is proven to arrive and to close
+        let script = r#"n=$(wc -c | tr -d ' '); printf '%s\n' '{"type":"system","subtype":"init","session_id":"live-1"}'; sleep 1; printf '{"type":"assistant","message":{"content":[{"type":"text","text":"got %s bytes"}]}}\n' "$n"; printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"live-1"}'"#;
+        let remote = format!("sh -c {}", shell::sq(script));
+        let r = SshRunner::with_launch(Box::new(move |host, _| (shell::ssh_exe(), shell::ssh_args(&config, host, &remote))));
+        let spec = RunSpec { kind: AgentKind::Claude, cwd: "/tmp".into(), access: Access::ReadOnly, resume: None, run_id: "live1".into() };
+        let prompt = "你好，测试 prompt";
+        let mut evs = Vec::new();
+        let t = std::time::Instant::now();
+        r.run(&alias, &spec, prompt, &mut |e| evs.push((t.elapsed().as_millis(), e)), &AtomicBool::new(false)).unwrap();
+        for (ms, e) in &evs {
+            println!("{ms:>5} ms {e:?}");
+        }
+        assert_eq!(evs[0].1, Ev::Session { id: "live-1".into() });
+        assert_eq!(evs[1].1, Ev::Text { text: format!("got {} bytes", prompt.len()), delta: false });
+        assert!(evs[1].0 >= evs[0].0 + 800, "lines arrive as they are written, not all at the end");
+        assert!(matches!(evs.last().unwrap().1, Ev::Done { ok: true, .. }));
+    }
+    /// Stop over real ssh: the stand-in agent records its pid where `remote_command` would, and the
+    /// real stop command must take it down on the VPS.
+    #[test]
+    #[ignore]
+    fn live_stream_stop_kills_the_remote_process() {
+        let Ok(alias) = std::env::var("AGENTISLAND_LIVE_VPS") else { return };
+        let config = config_file(&vps_dir(None));
+        let run_id = format!("livestop{}", std::process::id());
+        let pid = crate::dc::vps::agents::pid_file(&run_id);
+        let agent = format!("sh -c {}", shell::sq(&format!("echo $$ > {pid}; exec sleep 61")));
+        let cfg2 = config.clone();
+        let r = SshRunner::with_launch(Box::new(move |host, remote| {
+            let cmd = if remote.contains("p=$(cat") { remote.to_string() } else { agent.clone() };
+            (shell::ssh_exe(), shell::ssh_args(&cfg2, host, &cmd))
+        }));
+        let spec = RunSpec { kind: AgentKind::Claude, cwd: "/tmp".into(), access: Access::ReadOnly, resume: None, run_id: run_id.clone() };
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let c2 = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(4));
+            c2.store(true, Ordering::SeqCst);
+        });
+        assert_eq!(r.run(&alias, &spec, "x", &mut |_| {}, &cancel).unwrap_err(), "stopped");
+        // Nothing of it left on the VPS: no pid file, no process
+        let check = format!("sh -c {}", shell::sq(&format!("[ -e {pid} ] && echo pidfile; pgrep -f 'slee[p] 61' >/dev/null && echo alive; true")));
+        let o = run(&shell::ssh_exe(), &shell::ssh_args(&config, &alias, &check), None, std::time::Duration::from_secs(25)).unwrap();
+        assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "", "left behind on the VPS");
+    }
+}
+

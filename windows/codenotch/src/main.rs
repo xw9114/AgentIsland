@@ -1019,6 +1019,10 @@ fn log_js(msg: String) {
 
 #[tauri::command]
 fn focus_session(app: AppHandle, id: String) -> bool {
+    // [agentisland] an agent on a VPS: its chat in the console
+    if dc::vps_commands::focus_vps_session(&app, &id) {
+        return true;
+    }
     let ppid = {
         let st = app.state::<AppState>();
         let store = st.store.lock().unwrap();
@@ -2243,7 +2247,12 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // [agentisland] `AgentIsland.exe console` (a shortcut, say) opens the VPS & AI console
+            if args.get(1).map(String::as_str) == Some("console") {
+                let _ = dc::vps_commands::dc_open_console(app.clone());
+                return;
+            }
             // Opening Codenotch again while it runs brings Settings forward, as on the Mac: with the
             // tray icon hidden it is the way back. Logged too, for a rebuild that was not picked up.
             applog(&format!("single instance: another launch was refused; the running instance is build={BUILD} — quit it from the tray first if you just rebuilt"));
@@ -2419,18 +2428,32 @@ fn main() {
             dc::vps_commands::dc_chat_start,
             dc::vps_commands::dc_chat_send,
             dc::vps_commands::dc_chat_stop,
+            dc::vps_commands::dc_chat_gate,
+            dc::t3_commands::dc_t3_open,
+            dc::t3_commands::dc_t3_status,
+            dc::t3_commands::dc_t3_connect,
+            dc::t3_commands::dc_t3_fold,
+            dc::t3_commands::dc_t3_install,
             dc::vps_commands::dc_chat_close,
             dc::vps_commands::dc_chat_roles,
             dc::vps_commands::dc_chat_list,
             dc::vps_commands::dc_chat_events,
+            dc::vps_commands::dc_chat_delete,
+            dc::vps_commands::dc_chat_focus_take,
             dc::vps_commands::dc_vps_terminal,
+            dc::vps_commands::dc_vps_install_key,
             dc::vps_commands::dc_fs_mkdir,
             dc::vps_commands::dc_fs_rename,
             dc::vps_commands::dc_fs_remove,
-            dc::vps_commands::dc_fs_read
+            dc::vps_commands::dc_fs_read,
+            dc::vps_commands::dc_vps_reach
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
+            // [agentisland] started as `AgentIsland.exe console`: the console too
+            if std::env::args().nth(1).as_deref() == Some("console") {
+                let _ = dc::vps_commands::dc_open_console(handle.clone());
+            }
             place_notch(&handle);
             // Before the notch is shown: a window shown on the system appearance and corrected
             // after paints the wrong one for a frame, which is a black flash under a light choice
@@ -2505,8 +2528,15 @@ fn main() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("AgentIsland failed to start");
+        .build(tauri::generate_context!())
+        .expect("AgentIsland failed to start")
+        // [agentisland] quitting stops agents still running on a VPS
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                dc::vps_commands::stop_all_on_exit(app);
+                dc::t3_commands::close_tunnels();
+            }
+        });
 }
 
 #[cfg(test)]

@@ -300,3 +300,80 @@ mod tests {
         assert!(log.contains(&format!("{}:running", ok.id)) && log.contains(&format!("{}:done", ok.id)));
     }
 }
+
+/// Real scp both ways: `AGENTISLAND_LIVE_VPS=<alias> cargo test -- --ignored live_transfer`.
+/// Only a fresh folder under /tmp on the VPS and a temp folder here; both are removed.
+#[cfg(test)]
+mod live {
+    use super::*;
+    use crate::dc::vps::{config_file, ops, remote_op, vps_dir};
+    use std::time::{Duration, Instant};
+
+    fn wait(t: &Transfers, id: u64) -> Job {
+        let start = Instant::now();
+        loop {
+            let j = t.list().into_iter().find(|j| j.id == id).unwrap();
+            if j.status != "running" {
+                return j;
+            }
+            assert!(start.elapsed() < Duration::from_secs(90), "transfer hung");
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn live_transfer_round_trip() {
+        let Ok(alias) = std::env::var("AGENTISLAND_LIVE_VPS") else { return };
+        let dir = vps_dir(None);
+        let cfg = config_file(&dir);
+        let pid = std::process::id();
+        let local = std::env::temp_dir().join(format!("agentisland-xfer-{pid}"));
+        let back = local.join("back");
+        std::fs::create_dir_all(&back).unwrap();
+        let name = "测试 文件 one.txt";
+        let body = format!("hello from {pid}\n中文内容\n");
+        std::fs::write(local.join(name), &body).unwrap();
+        let remote_dir = format!("/tmp/agentisland-xfer-{pid}");
+        remote_op(&dir, &alias, &ops::mkdir_cmd("/tmp", remote_dir.trim_start_matches("/tmp/")).unwrap()).unwrap();
+
+        let t = Arc::new(Transfers::default());
+        let quiet: Notify = Arc::new(|_| {});
+        let up = t.start(cfg.clone(), Place { host: String::new(), path: local.join(name).to_string_lossy().into_owned() }, Place { host: alias.clone(), path: remote_dir.clone() }, quiet.clone()).unwrap();
+        let j = wait(&t, up.id);
+        assert_eq!(j.status, "done", "upload: {}", j.error);
+        let down = t.start(cfg, Place { host: alias.clone(), path: format!("{remote_dir}/{name}") }, Place { host: String::new(), path: back.to_string_lossy().into_owned() }, quiet).unwrap();
+        let j = wait(&t, down.id);
+        assert_eq!(j.status, "done", "download: {}", j.error);
+        assert_eq!(std::fs::read_to_string(back.join(name)).unwrap(), body);
+
+        remote_op(&dir, &alias, &ops::remove_cmd(&remote_dir).unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(&local);
+    }
+
+    /// VPS to VPS (`scp -3`, through this machine): also needs `AGENTISLAND_LIVE_VPS2=<other alias>`.
+    #[test]
+    #[ignore]
+    fn live_transfer_between_vpses() {
+        let (Ok(a), Ok(b)) = (std::env::var("AGENTISLAND_LIVE_VPS"), std::env::var("AGENTISLAND_LIVE_VPS2")) else { return };
+        let dir = vps_dir(None);
+        let pid = std::process::id();
+        let folder = format!("agentisland-x3-{pid}");
+        let base = format!("/tmp/{folder}");
+        for h in [&a, &b] {
+            remote_op(&dir, h, &ops::mkdir_cmd("/tmp", &folder).unwrap()).unwrap();
+        }
+        // A file to send: written on A with plain sh
+        let write = format!("sh -c {}", crate::dc::vps::shell::sq(&format!("printf 'x3 %s\n' {pid} > {base}/f.txt")));
+        remote_op(&dir, &a, &write).unwrap();
+        let t = Arc::new(Transfers::default());
+        let job = t.start(config_file(&dir), Place { host: a.clone(), path: format!("{base}/f.txt") }, Place { host: b.clone(), path: base.clone() }, Arc::new(|_| {})).unwrap();
+        let j = wait(&t, job.id);
+        assert_eq!(j.status, "done", "{}", j.error);
+        let got = remote_op(&dir, &b, &ops::read_cmd(&format!("{base}/f.txt")).unwrap()).unwrap();
+        assert_eq!(String::from_utf8_lossy(&got).trim(), format!("x3 {pid}"));
+        for h in [&a, &b] {
+            remote_op(&dir, h, &ops::remove_cmd(&base).unwrap()).unwrap();
+        }
+    }
+}

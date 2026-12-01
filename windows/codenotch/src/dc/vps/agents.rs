@@ -128,12 +128,17 @@ pub fn stop_command(run_id: &str) -> Result<String, String> {
         return Err("bad run id".into());
     }
     let pid = pid_file(run_id);
-    Ok(format!("p=$(cat {pid} 2>/dev/null) && [ -n \"$p\" ] && {{ kill -TERM -- -\"$p\" 2>/dev/null || kill -TERM \"$p\" 2>/dev/null; }}; rm -f {pid}; true"))
+    // In `sh`, not the user's login shell (which may be fish). The process group first; when the
+    // agent does not lead one, its children and then the agent itself.
+    let cmd = format!(
+        "p=$(cat {pid} 2>/dev/null) && [ -n \"$p\" ] && {{ kill -TERM -- -\"$p\" 2>/dev/null || {{ pkill -TERM -P \"$p\" 2>/dev/null; kill -TERM \"$p\" 2>/dev/null; }}; }}; rm -f {pid}; true"
+    );
+    Ok(format!("sh -c {}", sq(&cmd)))
 }
 
 // ---------------------------------------------------------------- stream events
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Ev {
     /// The CLI's session id (to resume later).

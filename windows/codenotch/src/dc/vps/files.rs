@@ -12,6 +12,9 @@ pub struct Entry {
     pub size: u64,
     /// ms epoch
     pub modified: u64,
+    /// Hidden by the system (Windows' hidden/system attributes: AppData, Cookies…). Dotfiles are
+    /// recognised by name in the console, on both sides.
+    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -63,6 +66,7 @@ pub fn parse_remote_listing(out: &[u8]) -> Result<Listing, String> {
             kind: kind_of(y).into(),
             size: size.parse().unwrap_or(0),
             modified: mtime.parse::<f64>().map(|s| (s * 1000.0) as u64).unwrap_or(0),
+            hidden: false,
         });
     }
     let truncated = entries.len() > MAX_ENTRIES;
@@ -77,16 +81,35 @@ pub fn sort(entries: &mut [Entry]) {
 }
 
 /// A local directory; `""` lists the drives (`C:\`, `D:\` …).
+/// Windows' FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM: what Explorer leaves out by default.
+#[cfg(windows)]
+fn is_hidden(meta: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    meta.file_attributes() & (0x2 | 0x4) != 0
+}
+
+#[cfg(not(windows))]
+fn is_hidden(_meta: &std::fs::Metadata) -> bool {
+    false
+}
+
 pub fn local_list(dir: &str) -> Result<Listing, String> {
     if dir.trim().is_empty() {
         let entries = ('A'..='Z')
             .map(|c| format!("{c}:\\"))
             .filter(|d| std::path::Path::new(d).exists())
-            .map(|d| Entry { name: d, kind: "dir".into(), size: 0, modified: 0 })
+            .map(|d| Entry { name: d, kind: "dir".into(), size: 0, modified: 0, hidden: false })
             .collect();
         return Ok(Listing { path: String::new(), entries, truncated: false });
     }
-    let path = std::path::Path::new(dir);
+    // "~" is the user's own folder (where a new pane starts: Desktop and Downloads are one step away)
+    let home;
+    let path = if dir.trim() == "~" {
+        home = dirs::home_dir().ok_or("no home folder")?;
+        home.as_path()
+    } else {
+        std::path::Path::new(dir)
+    };
     let rd = std::fs::read_dir(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut entries = Vec::new();
     let mut truncated = false;
@@ -109,7 +132,7 @@ pub fn local_list(dir: &str) -> Result<Listing, String> {
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
-        entries.push(Entry { name: e.file_name().to_string_lossy().into_owned(), kind: kind.into(), size: meta.len(), modified });
+        entries.push(Entry { name: e.file_name().to_string_lossy().into_owned(), kind: kind.into(), size: meta.len(), modified, hidden: is_hidden(&meta) });
     }
     sort(&mut entries);
     let canonical = std::fs::canonicalize(path)
@@ -187,5 +210,23 @@ mod tests {
     fn drives_are_listed() {
         let l = local_list("").unwrap();
         assert!(l.entries.iter().any(|e| e.name == "C:\\"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_hidden_folders_are_flagged() {
+        // AppData carries the hidden attribute on every Windows profile
+        let l = local_list("~").unwrap();
+        let app = l.entries.iter().find(|e| e.name == "AppData").expect("AppData in the profile");
+        assert!(app.hidden);
+        assert!(l.entries.iter().any(|e| !e.hidden), "ordinary folders are not");
+    }
+
+    #[test]
+    fn tilde_is_the_home_folder() {
+        let home = dirs::home_dir().unwrap();
+        let l = local_list("~").unwrap();
+        assert!(!l.path.starts_with(r"\\?\"), "{}", l.path);
+        assert_eq!(l.path.to_lowercase().trim_end_matches('\\'), home.to_string_lossy().to_lowercase().trim_end_matches('\\'));
     }
 }

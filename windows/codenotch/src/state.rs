@@ -65,6 +65,9 @@ pub struct Session {
     pub unread: bool,
     /// [agentisland] StopFailure error type (rate_limit, authentication_failed, server_error…)
     pub error: String,
+    /// [agentisland] The AI ring this session belongs to ("codex", "gemini"…); empty = Claude Code
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub provider: String,
 }
 
 /// Hook data is considered fresh within this window, and watcher inference yields to it
@@ -161,6 +164,7 @@ impl Store {
                 last_hook: 0,
                 unread: false,
                 error: String::new(),
+                provider: String::new(),
             });
         // Source arbitration: a session with fresh hook data does not accept watcher inference
         if ev.src == "watch" && s.last_hook > 0 && now.saturating_sub(s.last_hook) < HOOK_FRESH_MS {
@@ -250,6 +254,16 @@ impl Store {
             s.unread,
             s.error.clone(),
         ) != before
+    }
+
+    /// [agentisland] Title and AI ring of a session fed by something other than Claude Code's hooks
+    /// (an agent on a VPS). True when either changed.
+    pub fn set_meta(&mut self, id: &str, title: &str, provider: &str) -> bool {
+        let Some(s) = self.map.get_mut(id) else { return false };
+        let changed = s.title != title || s.provider != provider;
+        s.title = title.to_string();
+        s.provider = provider.to_string();
+        changed
     }
 
     pub fn dismiss(&mut self, id: &str) -> bool {
