@@ -81,7 +81,9 @@
   const T = window.__TAURI__;
   const invoke = (c, a) => T.core.invoke(c, a);
   const $ = s => document.querySelector(s);
-  const ui = { hosts: [], reach: {}, status: null, busy: null, last: null, query: '', opened: false, shownCur: null, queued: null };
+  const ui = { hosts: [], reach: {}, status: null, busy: null, last: null, query: '', opened: false, shownCur: null, queued: null, loadedAt: 0 };
+  /** Unfolding re-reads the VPS list when it is older than this (a quick fold and unfold does not). */
+  const RELOAD_AFTER_MS = 15000;
 
   function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
@@ -128,6 +130,7 @@
   }
 
   async function load() {
+    ui.loadedAt = Date.now();
     try { ui.hosts = await invoke('dc_vps_list'); } catch (e) { say('bad', zhT3(e)); }
     render();
     const reach = invoke('dc_vps_reach').then(list => { for (const r of list || []) ui.reach[r.alias] = r; render(); }).catch(() => {});
@@ -180,7 +183,9 @@
     invoke('dc_t3_fold', { foldedNow: on }).catch(() => {});
   }
   $('#fold').onclick = () => fold(true);
-  $('#folded').onclick = () => fold(false);
+  // The list is read when the window opens, and the window stays open for hours: a VPS added to
+  // the config since then must show up when the user comes back to pick one
+  $('#folded').onclick = () => { fold(false); if (Date.now() - ui.loadedAt > RELOAD_AFTER_MS) load(); };
   $('#reload').onclick = () => { ui.reach = {}; load(); };
   $('#filter').addEventListener('input', ev => { ui.query = ev.target.value; render(); });
   $('#repair').onclick = () => { const a = (ui.status && ui.status.current) || ui.last; if (a) connect(a, true); };

@@ -196,6 +196,8 @@
   }
   async function loadChats() { try { ui.chats = await invoke('dc_chat_list'); } catch (e) { /* keep */ } }
   async function checkReach() {
+    // The dock runs for days: a VPS added to (or removed from) the config shows up on the next round
+    await loadStars();
     try { for (const r of await invoke('dc_vps_reach')) ui.reach[r.alias] = r; } catch (e) { /* keep */ }
     render();
   }
