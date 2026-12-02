@@ -28,8 +28,13 @@
 
   --mood-bad-bg: #F8D7DA;
   --mood-bad-fg: #B91C1C;
-  --mood-bad-rim: rgba(185, 28, 28, 0.13);
+  --mood-bad-rim: rgba(185, 28, 28, 0.22);
   --mood-bad-shadow: rgba(185, 28, 28, 0.18);
+
+  --mood-down-bg: #E2E8F0;
+  --mood-down-fg: #475569;
+  --mood-down-rim: rgba(71, 85, 105, 0.36);
+  --mood-down-shadow: rgba(71, 85, 105, 0.16);
 
   --mood-idle-bg: #F3F4F6;
   --mood-idle-fg: #4B5563;
@@ -39,6 +44,7 @@
   /* Expressive 20x20 linear SVG face masks */
   --face-smile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='10' cy='10' r='8' stroke='black' stroke-width='1.75'/%3E%3Ccircle cx='7.2' cy='8.3' r='1.15' fill='black'/%3E%3Ccircle cx='12.8' cy='8.3' r='1.15' fill='black'/%3E%3Cpath d='M6.8 12.1c.8 1.5 2 2.2 3.2 2.2s2.4-.7 3.2-2.2' stroke='black' stroke-width='1.75' stroke-linecap='round'/%3E%3C/svg%3E");
   --face-think: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='10' cy='10' r='8' stroke='black' stroke-width='1.75'/%3E%3Ccircle cx='7.2' cy='8.3' r='1.15' fill='black'/%3E%3Cpath d='M11.3 8.6c.6-.9 2-.9 2.6 0' stroke='black' stroke-width='1.7' stroke-linecap='round'/%3E%3Cpath d='M7.6 12.8c1.1.85 2.75.65 3.9-.35' stroke='black' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E");
+  --face-err: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='10' cy='10' r='8' stroke='black' stroke-width='1.75'/%3E%3Cpath d='M6 7l2.4 2.4M8.4 7L6 9.4M11.6 7L14 9.4M14 7l-2.4 2.4' stroke='black' stroke-width='1.55' stroke-linecap='round'/%3E%3Cpath d='M6.8 14.2c.8-1.4 2-2.1 3.2-2.1s2.4.7 3.2 2.1' stroke='black' stroke-width='1.75' stroke-linecap='round'/%3E%3C/svg%3E");
   --face-sad: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='10' cy='10' r='8' stroke='black' stroke-width='1.75'/%3E%3Ccircle cx='7.2' cy='8.3' r='1.15' fill='black'/%3E%3Ccircle cx='12.8' cy='8.3' r='1.15' fill='black'/%3E%3Cpath d='M6.8 14.1c.8-1.5 2-2.2 3.2-2.2s2.4.7 3.2 2.2' stroke='black' stroke-width='1.75' stroke-linecap='round'/%3E%3C/svg%3E");
   --face-calm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='10' cy='10' r='8' stroke='black' stroke-width='1.75'/%3E%3Cpath d='M6.1 8.8c.55.7 1.65.7 2.2 0' stroke='black' stroke-width='1.65' stroke-linecap='round'/%3E%3Cpath d='M11.7 8.8c.55.7 1.65.7 2.2 0' stroke='black' stroke-width='1.65' stroke-linecap='round'/%3E%3Cpath d='M7.6 13.1h4.8' stroke='black' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E");
 
@@ -195,7 +201,7 @@ body[data-edge][data-side] #wrap > #dock.empty {
 
 #wrap #strip .dk-seg.up { background: #22c55e; }
 #wrap #strip .dk-seg.err { background: #ef4444; }
-#wrap #strip .dk-seg.down { background: #f87171; }
+#wrap #strip .dk-seg.down { background: transparent; box-shadow: inset 0 0 0 1.25px #64748b; }
 #wrap #strip .dk-seg.unknown { background: #94a3b8; }
 
 /* ---- Expanded header ---- */
@@ -364,8 +370,7 @@ body[data-edge][data-side] #wrap > #dock.empty {
   --row-shadow: var(--mood-run-shadow);
 }
 
-/* 3. Offline / Blocked / Error — soft coral pink + brick red + sad face */
-.dk-row.down,
+/* 3. Read / SSH Error (host reachable, auth/config failed) — coral pink + brick red + X-eyes */
 .dk-row.err {
   --row-bg: var(--mood-bad-bg);
   --row-fg: var(--mood-bad-fg);
@@ -373,7 +378,16 @@ body[data-edge][data-side] #wrap > #dock.empty {
   --row-shadow: var(--mood-bad-shadow);
 }
 
-/* 4. Draft / Idle — soft cool gray + slate gray + calm closed-eye face */
+/* 4. Offline / Powered Off (port unreachable) — cool muted slate + dashed rim + sad face */
+.dk-row.down {
+  --row-bg: var(--mood-down-bg);
+  --row-fg: var(--mood-down-fg);
+  --row-rim: var(--mood-down-rim);
+  --row-shadow: var(--mood-down-shadow);
+  border-style: dashed;
+}
+
+/* 5. Draft / Idle (unknown / unchecked) — soft cloud gray + slate gray + calm closed-eye face */
 .dk-row.unknown {
   --row-bg: var(--mood-idle-bg);
   --row-fg: var(--mood-idle-fg);
@@ -411,11 +425,16 @@ body[data-edge][data-side] #wrap > #dock.empty {
   animation: dk-jelly-up 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
-.dk-dot.down::before,
 .dk-dot.err::before {
+  -webkit-mask-image: var(--face-err);
+  mask-image: var(--face-err);
+  animation: dk-jelly-err 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.dk-dot.down::before {
   -webkit-mask-image: var(--face-sad);
   mask-image: var(--face-sad);
-  animation: dk-jelly-bad 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  animation: dk-jelly-down 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
 .dk-dot.unknown::before {
@@ -444,7 +463,12 @@ body[data-edge][data-side] #wrap > #dock.empty {
   100% { transform: scale(1); }
 }
 
-@keyframes dk-jelly-bad {
+@keyframes dk-jelly-err {
+  0% { transform: scale(0.8); }
+  100% { transform: scale(1); }
+}
+
+@keyframes dk-jelly-down {
   0% { transform: scale(0.8); }
   100% { transform: scale(1); }
 }
@@ -518,6 +542,23 @@ body[data-edge][data-side] #wrap > #dock.empty {
   font-variant-numeric: tabular-nums;
   color: currentColor;
   opacity: 0.72;
+}
+
+/* Surface read/SSH error inline in single-line mode so err never reads like an ordinary latency */
+#dock.open .dk-row.err .dk-top::after {
+  content: "异常";
+  flex: none;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: rgba(185, 28, 28, 0.13);
+  color: var(--mood-bad-fg);
+}
+
+#dock.open .dk-row.err .dk-ms {
+  display: none;
 }
 
 /* Single-line minimalist mode keeps secondary lines out of the pill (preserved for DOM contract) */

@@ -76,39 +76,39 @@ def make_dock_mock(mode: str = "four", edge: bool = False) -> str:
         hosts_js = """[
           { alias: 'hk-prod', hostname: '203.0.113.10', user: 'ubuntu', port: 22 },
           { alias: 'tokyo-gpu', hostname: '203.0.113.20', user: 'root', port: 2222 },
-          { alias: 'sg-edge', hostname: '198.51.100.30', user: 'dev', port: 22 },
+          { alias: 'eu-auth', hostname: '198.51.100.50', user: 'ops', port: 22 },
           { alias: 'us-backup', hostname: '192.0.2.40', user: 'root', port: 22 },
-          { alias: 'eu-worker', hostname: '198.51.100.50', user: 'ops', port: 22 },
+          { alias: 'sg-edge', hostname: '198.51.100.30', user: 'dev', port: 22 },
           { alias: 'jp-build', hostname: '203.0.113.60', user: 'ci', port: 22 },
         ]"""
-        starred_js = "['hk-prod', 'tokyo-gpu', 'sg-edge', 'us-backup', 'eu-worker', 'jp-build']"
+        starred_js = "['hk-prod', 'tokyo-gpu', 'eu-auth', 'us-backup', 'sg-edge', 'jp-build']"
         reach_js = """[
           { alias: 'hk-prod', state: 'up', ms: 24 },
           { alias: 'tokyo-gpu', state: 'up', ms: 58 },
-          { alias: 'sg-edge', state: 'unknown', ms: null },
+          { alias: 'eu-auth', state: 'up', ms: 79 },
           { alias: 'us-backup', state: 'down', ms: null },
-          { alias: 'eu-worker', state: 'up', ms: 112 },
+          { alias: 'sg-edge', state: 'unknown', ms: null },
           { alias: 'jp-build', state: 'up', ms: 46 },
         ]"""
         chats_js = "[{ id: 'c1', title: '优化心跳退避', busy: true, spec: { host: 'tokyo-gpu' } }]"
     else:
-        # Four hosts covering all 4 Moody Status Badges:
+        # Four visible rows showing up, run, err (SSH read failure), and down (offline) side-by-side:
         #   hk-prod   -> up (mint green + smile)
-        #   tokyo-gpu -> up + .run (warm yellow + thinking face)
-        #   us-backup -> down (coral pink + sad face)
-        #   sg-edge   -> unknown (cool gray + calm closed-eye face)
+        #   tokyo-gpu -> up + .run (warm yellow + winking/thinking)
+        #   eu-auth   -> err (coral pink + X-eyes + 异常)
+        #   us-backup -> down (muted slate + dashed rim + sad face + 离线)
         hosts_js = """[
           { alias: 'hk-prod', hostname: '203.0.113.10', user: 'ubuntu', port: 22 },
           { alias: 'tokyo-gpu', hostname: '203.0.113.20', user: 'root', port: 2222 },
+          { alias: 'eu-auth', hostname: '198.51.100.50', user: 'ops', port: 22 },
           { alias: 'us-backup', hostname: '192.0.2.40', user: 'root', port: 22 },
-          { alias: 'sg-edge', hostname: '198.51.100.30', user: 'dev', port: 22 },
         ]"""
-        starred_js = "['hk-prod', 'tokyo-gpu', 'us-backup', 'sg-edge']"
+        starred_js = "['hk-prod', 'tokyo-gpu', 'eu-auth', 'us-backup']"
         reach_js = """[
           { alias: 'hk-prod', state: 'up', ms: 26 },
           { alias: 'tokyo-gpu', state: 'up', ms: 61 },
+          { alias: 'eu-auth', state: 'up', ms: 79 },
           { alias: 'us-backup', state: 'down', ms: null },
-          { alias: 'sg-edge', state: 'unknown', ms: null },
         ]"""
         chats_js = "[{ id: 'c1', title: '运行 AI 任务', busy: true, spec: { host: 'tokyo-gpu' } }]"
 
@@ -140,7 +140,10 @@ window.__TAURI__ = {{
               disk: {{ total_kb: 200000, used_kb: 98000 }}, procs: [{{ kind: 'codex' }}, {{ kind: 'claude' }}],
             }});
           }}
-          if (args.alias === 'sg-edge' || args.alias === 'eu-worker' || args.alias === 'jp-build') {{
+          if (args.alias === 'eu-auth') {{
+            return Promise.reject('Permission denied (publickey)');
+          }}
+          if (args.alias === 'sg-edge' || args.alias === 'jp-build') {{
             return Promise.resolve({{ alias: args.alias, taken_ms: now - 30000, procs: [] }});
           }}
           return Promise.reject('unreachable');
@@ -263,40 +266,45 @@ def verify_dock_scheme(browser, base, scheme, out_dir, failures):
     if "open" not in (dock.get_attribute("class") or ""):
         failures.append((f"expanded-{scheme}", "#dock should have .open"))
 
-    # Verify exact 4 Moody pastel palettes, 14px radius, 20x20 icon & hidden secondary lines
+    # Verify distinct Moody palettes (up, run, err, down), 14px radius, 20x20 icon & hidden secondary lines
     mood_check = page.evaluate("""() => {
         const read = alias => {
           const r = document.querySelector(`.dk-row[data-alias="${alias}"]`);
           const cs = getComputedStyle(r);
           const dot = getComputedStyle(r.querySelector('.dk-dot'));
+          const face = getComputedStyle(r.querySelector('.dk-dot'), '::before');
           const facts = r.querySelector('.dk-facts');
           return {
             bg: cs.backgroundColor,
             fg: cs.color,
             rad: cs.borderTopLeftRadius,
+            borderStyle: cs.borderTopStyle,
             trans: cs.transitionProperty,
             dotW: dot.width,
             dotH: dot.height,
+            mask: face.webkitMaskImage || face.maskImage || '',
             factsDisp: facts ? getComputedStyle(facts).display : 'none',
           };
         };
         return {
           up: read('hk-prod'),
           run: read('tokyo-gpu'),
-          bad: read('us-backup'),
-          idle: read('sg-edge'),
+          err: read('eu-auth'),
+          down: read('us-backup'),
         };
     }""")
     expected_colors = {
-        "up": ("rgb(220, 252, 231)", "rgb(22, 101, 52)"),
-        "run": ("rgb(254, 249, 195)", "rgb(133, 77, 14)"),
-        "bad": ("rgb(248, 215, 218)", "rgb(185, 28, 28)"),
-        "idle": ("rgb(243, 244, 246)", "rgb(75, 85, 99)"),
+        "up": ("rgb(220, 252, 231)", "rgb(22, 101, 52)", "solid"),
+        "run": ("rgb(254, 249, 195)", "rgb(133, 77, 14)", "solid"),
+        "err": ("rgb(248, 215, 218)", "rgb(185, 28, 28)", "solid"),
+        "down": ("rgb(226, 232, 240)", "rgb(71, 85, 105)", "dashed"),
     }
-    for k, (ebg, efg) in expected_colors.items():
+    for k, (ebg, efg, ebs) in expected_colors.items():
         got = mood_check[k]
         if got["bg"] != ebg or got["fg"] != efg:
             failures.append((f"mood-{k}-{scheme}", f"expected ({ebg}, {efg}), got ({got['bg']}, {got['fg']})"))
+        if got["borderStyle"] != ebs:
+            failures.append((f"mood-{k}-{scheme}", f"expected border-style {ebs}, got {got['borderStyle']}"))
         if got["rad"] != "14px":
             failures.append((f"mood-{k}-{scheme}", f"expected 14px pill radius, got {got['rad']}"))
         if got["dotW"] != "20px" or got["dotH"] != "20px":
@@ -305,6 +313,8 @@ def verify_dock_scheme(browser, base, scheme, out_dir, failures):
             failures.append((f"mood-{k}-{scheme}", f"single-line mode must hide .dk-facts, got {got['factsDisp']}"))
         if "background-color" not in got["trans"] or "color" not in got["trans"]:
             failures.append((f"mood-{k}-{scheme}", f"missing smooth color transition: {got['trans']}"))
+    if mood_check["err"]["mask"] == mood_check["down"]["mask"]:
+        failures.append((f"err-vs-down-{scheme}", "err and down must use distinct facial expression SVGs"))
 
     badge_bgs = page.evaluate("Array.from(document.querySelectorAll('.dk-badge')).map(b => getComputedStyle(b).backgroundColor)")
     if not badge_bgs or any(bg == "rgb(255, 255, 255)" for bg in badge_bgs):
@@ -350,14 +360,24 @@ def verify_dock_scheme(browser, base, scheme, out_dir, failures):
         failures.append((f"scroll-{scheme}", e))
     ctx.close()
 
-    # --- D. Edge-tucked 4px #strip ---
-    ctx = browser.new_context(viewport={"width": 120, "height": 200}, color_scheme=scheme, device_scale_factor=2)
+    # --- D. Edge-tucked 4px #strip (verify err red vs down hollow slate) ---
+    ctx = browser.new_context(viewport={"width": 60, "height": 120}, color_scheme=scheme, device_scale_factor=2)
     page = ctx.new_page()
     page.add_init_script(make_dock_mock("four", edge=True))
     page.goto(base + "/agentisland/vpsdock.html", wait_until="networkidle")
-    page.wait_for_timeout(350)
+    page.wait_for_timeout(420)
+    paint_desktop_backdrop(page, scheme)
     if not page.locator("#strip").is_visible() or page.locator("#strip .dk-seg").count() != 4:
         failures.append((f"tucked-{scheme}", "expected 4px #strip with 4 .dk-seg bars"))
+    else:
+        seg_styles = page.evaluate("""() => ({
+            err: getComputedStyle(document.querySelector('#strip .dk-seg.err')).backgroundColor,
+            down: getComputedStyle(document.querySelector('#strip .dk-seg.down')).backgroundColor,
+        })""")
+        if seg_styles["err"] == seg_styles["down"] or seg_styles["err"] != "rgb(239, 68, 68)":
+            failures.append((f"tucked-{scheme}", f"#strip .dk-seg.err and .down must look distinct: {seg_styles}"))
+        page.screenshot(path=str(out_dir / f"vpsdock-tucked-{scheme}.png"))
+        print(f"CAPTURED: vpsdock-tucked-{scheme}.png (segs={seg_styles})")
     ctx.close()
 
 
