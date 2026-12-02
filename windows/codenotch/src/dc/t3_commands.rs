@@ -116,7 +116,13 @@ fn open_now(app: &AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let (pos, psize) = panel_rect(size.width, size.height, false);
     window
-        .add_child(tauri::webview::WebviewBuilder::new(PANEL, tauri::WebviewUrl::App("agentisland/t3panel.html".into())), pos, psize)
+        .add_child(
+            // Transparent: the open panel's rounded corners and the folded ghost button sit on
+            // t3's own page, not on a square of the webview's default background
+            tauri::webview::WebviewBuilder::new(PANEL, tauri::WebviewUrl::App("agentisland/t3panel.html".into())).transparent(true),
+            pos,
+            psize,
+        )
         .map_err(|e| e.to_string())?;
     *folded().lock().unwrap() = false;
     let app2 = app.clone();

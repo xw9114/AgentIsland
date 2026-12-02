@@ -113,7 +113,9 @@
       if (ui.status && ui.status.current === h.alias && ui.shownCur !== h.alias) { ui.shownCur = h.alias; requestAnimationFrame(() => row.scrollIntoView({ block: 'nearest' })); }
     }
     if (!shown.length) list.appendChild(el('div', 'sec', ui.hosts.length ? '没有匹配的 VPS' : 'VPS 文件夹的 config 里还没有主机'));
-    $('#fdot').hidden = !(ui.status && ui.status.current);
+    const cur = ui.status && ui.status.current;
+    $('#fdot').hidden = !cur;
+    $('#folded').title = cur ? `当前：${cur}，点开切换 VPS` : '展开 VPS 列表';
   }
 
   async function refreshStatus() {
@@ -148,10 +150,13 @@
     try {
       await invoke('dc_t3_connect', { alias, repair });
       say('ok', `${alias}：已连接`);
+      // Open, the picker covers t3's own right panel: out of the way once t3 is on screen
+      fold(true);
       $('#acts').hidden = false; $('#retry').hidden = true; $('#repair').hidden = false;
     } catch (e) {
       const msg = zhT3(e);
       say('bad', `${alias}：${msg}`);
+      fold(false); // a failure needs reading, maybe a button: a pick from the console may come in folded
       const notInstalled = /还没装 t3/.test(msg);
       $('#help').hidden = !notInstalled;
       // Pairing again only helps a VPS this machine paired with before
