@@ -91,3 +91,34 @@ test('vpsdock.css covers all dock states, respects reduced-motion and avoids siz
   assert.ok(dockRule, '#dock rule present');
   assert.doesNotMatch(dockRule[0], /\btransition\s*:/, '#dock must not animate its measured box size');
 });
+
+test('t3panel.css uses local neutral t3code palette, borderless rows/filter and <=500 weight', () => {
+  const css = read('t3panel.css');
+  for (const sel of [
+    /:root\s*\{/,
+    /@media\s*\(prefers-color-scheme:\s*light\)/,
+    /#open\b/,
+    /#folded\b/,
+    /#folded \.dot\b/,
+    /header \.sum\b/,
+    /#filter\b/,
+    /#list\b/,
+    /\.row\b/,
+    /\.row\.cur\b/,
+    /\.row\.off\b/,
+    /\.row \.h\b/,
+    /\.row \.tag\.cur\b/,
+    /\.row \.tag\.run\b/,
+    /#msg\.ok\b/,
+    /#msg\.bad\b/,
+    /\.spin\b/,
+    /#help\b/,
+    /#install-btn\b/,
+    /\.acts\b/,
+    /prefers-reduced-motion:\s*reduce/,
+  ]) {
+    assert.match(css, sel, `t3panel.css must cover ${sel}`);
+  }
+  assert.doesNotMatch(css, /\.row\.cur::before\b/, 't3panel.css must not draw a left accent bar on .row.cur');
+  assert.doesNotMatch(css, /font-weight:\s*(600|700|bold)\b/, 't3panel.css font-weight must not exceed 500');
+});

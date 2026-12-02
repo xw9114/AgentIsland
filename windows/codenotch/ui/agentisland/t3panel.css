@@ -1,50 +1,119 @@
-/* [agentisland] Floating VPS picker panel inside the t3code multi-agent window. */
+/* [agentisland] Floating VPS picker panel inside the t3code multi-agent window.
+ *
+ * Styled to blend natively with t3code's neutral monochrome aesthetic (no blue tint in dark mode,
+ * pure neutral gray in light mode). Overrides :root locally without modifying shared tokens.css.
+ *
+ * Fixed webview dimensions (enforced by Rust):
+ *   - Expanded (#open): 264 x 430 logical px
+ *   - Folded (#folded):  46 x  46 logical px
+ */
+
+:root {
+  --surface-canvas: #0e0e0f;
+  --surface-base: #161617;
+  --surface-raised: #1b1b1d;
+  --surface-hover: rgba(255, 255, 255, 0.055);
+  --surface-active: #222225;
+  --surface-active-hover: #27272b;
+  --surface-input: transparent;
+  --surface-code: #111112;
+  --folded-hover: rgba(255, 255, 255, 0.09);
+
+  --ink-primary: #ececed;
+  --ink-secondary: #a1a1a6;
+  --ink-muted: #717177;
+
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --border-default: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --border-highlight: rgba(255, 255, 255, 0.03);
+
+  /* Status colors only (no blue chrome) */
+  --status-run: #7da4ff;
+  --status-ok: #34c77b;
+  --status-bad: #ef6461;
+  --focus-ring: rgba(255, 255, 255, 0.18);
+
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --surface-canvas: #f4f4f5;
+    --surface-base: #fafafa;
+    --surface-raised: #f4f4f5;
+    --surface-hover: rgba(0, 0, 0, 0.045);
+    --surface-active: #e9e9ec;
+    --surface-active-hover: #e2e2e6;
+    --surface-input: transparent;
+    --surface-code: #f0f0f2;
+    --folded-hover: rgba(0, 0, 0, 0.07);
+
+    --ink-primary: #18181b;
+    --ink-secondary: #52525b;
+    --ink-muted: #71717a;
+
+    --border-subtle: rgba(0, 0, 0, 0.06);
+    --border-default: rgba(0, 0, 0, 0.09);
+    --border-strong: rgba(0, 0, 0, 0.16);
+    --border-highlight: rgba(255, 255, 255, 0.75);
+
+    --status-run: #2563eb;
+    --status-ok: #16a34a;
+    --status-bad: #dc2626;
+    --focus-ring: rgba(0, 0, 0, 0.18);
+
+    --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.10);
+  }
+}
 
 html, body {
+  width: 100%;
+  height: 100%;
   overflow: hidden;
   user-select: none;
   background: transparent;
+  font-size: 12.5px;
+  font-weight: 400;
 }
 
 #open {
+  width: 100%;
   height: 100%;
   display: flex;
   flex-direction: column;
   background: var(--surface-base);
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-xl);
+  border-radius: 12px;
   overflow: hidden;
-  box-shadow: inset 0 1px 0 var(--border-highlight);
+  box-shadow: var(--shadow-md);
 }
 
 header {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 10px 10px 9px 13px;
+  gap: 4px;
+  padding: 9px 8px 8px 12px;
   border-bottom: 1px solid var(--border-subtle);
+  flex: none;
 }
 
 header h1 {
   margin: 0;
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--ink-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--ink-primary);
   flex: 1;
 }
 
 header .sum {
   font-family: var(--font-sans);
-  font-size: 10.5px;
-  font-weight: 500;
-  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
-  padding: 1px 7px;
-  border-radius: 99px;
-  background: var(--surface-raised);
-  border: 1px solid var(--border-subtle);
+  margin-right: 2px;
 }
 
 header .sum:empty {
@@ -54,19 +123,18 @@ header .sum:empty {
 .icon {
   width: 24px;
   height: 24px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  border: 0;
+  border-radius: 6px;
   background: transparent;
   color: var(--ink-muted);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background var(--t-fast) ease, color var(--t-fast) ease, border-color var(--t-fast) ease;
+  transition: background var(--t-fast) ease, color var(--t-fast) ease;
 }
 
 .icon:hover {
   background: var(--surface-hover);
-  border-color: var(--border-subtle);
   color: var(--ink-primary);
 }
 
@@ -76,42 +144,47 @@ header .sum:empty {
 }
 
 #filter {
-  margin: 9px 10px 6px;
-  height: 29px;
-  padding: 0 9px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
+  margin: 6px 8px 4px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
   background: var(--surface-input);
   color: var(--ink-primary);
   font-size: 12px;
+  font-weight: 400;
   outline: none;
-  transition: border-color var(--t-fast) ease, box-shadow var(--t-fast) ease;
+  flex: none;
+  transition: background var(--t-fast) ease;
 }
 
 #filter::placeholder {
   color: var(--ink-muted);
 }
 
-#filter:hover {
-  border-color: var(--border-default);
+#filter:hover,
+#filter:focus {
+  background: var(--surface-hover);
+  box-shadow: none;
 }
 
-#filter:focus {
-  border-color: var(--accent-border);
-  box-shadow: 0 0 0 2px var(--focus-ring);
+#filter:focus-visible {
+  background: var(--surface-hover);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 
 #list {
   flex: 1;
+  min-height: 0;
   overflow: auto;
-  padding: 2px 7px 8px;
+  padding: 2px 6px 6px;
 }
 
 .sec {
-  padding: 9px 7px 4px;
-  font-size: 10.5px;
+  padding: 8px 8px 3px;
+  font-size: 11px;
   font-weight: 500;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
   color: var(--ink-muted);
 }
 
@@ -119,15 +192,15 @@ header .sum:empty {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   width: 100%;
-  padding: 7px 8px;
-  margin-bottom: 2px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  padding: 6px 8px;
+  margin-bottom: 1px;
+  border: 0;
+  border-radius: 8px;
   background: transparent;
   text-align: left;
-  transition: background var(--t-fast) ease, border-color var(--t-fast) ease;
+  transition: background var(--t-fast) ease;
 }
 
 .row:hover {
@@ -135,40 +208,31 @@ header .sum:empty {
 }
 
 .row.cur {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+  background: var(--surface-active);
 }
 
-.row.cur::before {
-  content: "";
-  position: absolute;
-  left: -1px;
-  top: 7px;
-  bottom: 7px;
-  width: 2.5px;
-  border-radius: 2px;
-  background: var(--accent);
+.row.cur:hover {
+  background: var(--surface-active-hover);
 }
 
 .row .dot {
-  width: 7px;
-  height: 7px;
+  width: 6.5px;
+  height: 6.5px;
   border-radius: 50%;
   flex: none;
   background: var(--ink-muted);
-  opacity: 0.4;
+  opacity: 0.45;
 }
 
 .row .dot.up {
   background: var(--status-ok);
   opacity: 1;
-  box-shadow: 0 0 0 2.5px var(--status-ok-soft);
 }
 
 .row .dot.down {
   background: transparent;
-  opacity: 0.7;
-  box-shadow: inset 0 0 0 1.4px var(--ink-muted);
+  opacity: 0.65;
+  box-shadow: inset 0 0 0 1.3px var(--ink-muted);
 }
 
 .row .nm {
@@ -179,8 +243,9 @@ header .sum:empty {
 .row .a {
   display: block;
   font-size: 12.5px;
-  font-weight: 500;
-  letter-spacing: -0.01em;
+  font-weight: 400;
+  line-height: 1.35;
+  letter-spacing: -0.005em;
   color: var(--ink-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -188,13 +253,15 @@ header .sum:empty {
 }
 
 .row.cur .a {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .row .h {
   display: block;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.35;
   color: var(--ink-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -203,53 +270,52 @@ header .sum:empty {
 }
 
 .row .tag {
-  font-size: 10px;
-  font-weight: 500;
-  padding: 1px 6px;
-  line-height: 16px;
-  border-radius: 99px;
-  color: var(--ink-secondary);
-  background: var(--surface-raised);
-  border: 1px solid var(--border-subtle);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.3;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink-muted);
   flex: none;
 }
 
 .row .tag.cur {
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 36%, transparent);
+  color: var(--ink-muted);
 }
 
 .row .tag.run {
-  color: var(--accent);
-  background: transparent;
-  border-color: transparent;
+  color: var(--status-run);
+  font-weight: 500;
 }
 
 .row.off {
-  opacity: 0.52;
+  opacity: 0.5;
 }
 
 footer {
   border-top: 1px solid var(--border-subtle);
-  background: var(--surface-raised);
-  padding: 10px 11px 11px;
-  min-height: 44px;
+  background: transparent;
+  padding: 8px 10px 9px;
+  min-height: 38px;
+  flex: none;
 }
 
 #msg {
-  font-size: 11.5px;
-  line-height: 1.5;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
   color: var(--ink-secondary);
   word-break: break-word;
 }
 
-#msg.run { color: var(--accent); }
+#msg.run { color: var(--status-run); }
 #msg.bad { color: var(--status-bad); }
 #msg.ok { color: var(--status-ok); }
 
 #help {
-  margin-top: 8px;
+  margin-top: 6px;
 }
 
 #install-btn {
@@ -257,43 +323,40 @@ footer {
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: 29px;
-  padding: 0 11px;
-  border-radius: var(--radius-sm);
-  border: 0;
-  background: var(--accent);
-  color: var(--ink-on-accent);
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-default);
+  background: transparent;
+  color: var(--ink-primary);
   font-size: 12px;
   font-weight: 500;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  transition: background var(--t-fast) ease, transform 80ms ease;
+  transition: background var(--t-fast) ease, border-color var(--t-fast) ease;
 }
 
 #install-btn:hover {
-  background: var(--accent-hover);
-}
-
-#install-btn:active {
-  transform: translateY(0.5px);
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
 }
 
 #help .or {
-  margin-top: 8px;
-  font-size: 10.5px;
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 400;
   color: var(--ink-muted);
 }
 
 #help code {
   display: block;
   margin-top: 4px;
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
+  padding: 5px 7px;
+  border-radius: 6px;
   border: 1px solid var(--border-subtle);
   background: var(--surface-code);
   color: var(--ink-secondary);
   font-family: var(--font-mono);
   font-size: 10.5px;
-  line-height: 1.45;
+  line-height: 1.4;
   cursor: copy;
   user-select: text;
   word-break: normal;
@@ -302,32 +365,31 @@ footer {
 }
 
 #help code:hover {
-  border-color: var(--accent-border);
+  border-color: var(--border-strong);
   color: var(--ink-primary);
 }
 
 .acts {
   display: flex;
-  gap: 6px;
-  margin-top: 8px;
+  gap: 4px;
+  margin-top: 6px;
 }
 
 .acts button {
   flex: 1;
   height: 26px;
-  padding: 0 9px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-default);
-  background: var(--surface-base);
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
   color: var(--ink-secondary);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
-  transition: background var(--t-fast) ease, border-color var(--t-fast) ease, color var(--t-fast) ease;
+  transition: background var(--t-fast) ease, color var(--t-fast) ease;
 }
 
 .acts button:hover {
   background: var(--surface-hover);
-  border-color: var(--border-strong);
   color: var(--ink-primary);
 }
 
@@ -347,39 +409,46 @@ footer {
   to { transform: rotate(360deg); }
 }
 
-/* Folded floating pill trigger */
+/* Folded floating trigger: matches t3code top-bar ghost icon buttons */
 #folded {
-  width: 100%;
-  height: 100%;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-xl);
-  background: var(--surface-base);
+  width: 36px;
+  height: 36px;
+  margin: 5px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink-secondary);
   display: flex;
   align-items: center;
   justify-content: center;
   position: relative;
-  box-shadow: var(--shadow-sm);
-  transition: background var(--t-fast) ease, border-color var(--t-fast) ease;
+  box-shadow: none;
+  transition: background var(--t-fast) ease, color var(--t-fast) ease;
 }
 
 #folded:hover {
-  background: var(--surface-hover);
-  border-color: var(--border-strong);
+  background: var(--folded-hover);
+  color: var(--ink-primary);
 }
 
 #folded svg {
-  width: 17px;
-  height: 17px;
-  color: var(--ink-primary);
+  width: 16px;
+  height: 16px;
+  color: currentColor;
 }
 
 #folded .dot {
   position: absolute;
-  right: 8px;
-  top: 8px;
-  width: 7px;
-  height: 7px;
+  right: 5px;
+  top: 5px;
+  width: 6.5px;
+  height: 6.5px;
   border-radius: 50%;
   background: var(--status-ok);
-  box-shadow: 0 0 0 2px var(--surface-base);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
 }

@@ -5,7 +5,7 @@ Always rebuilds ui-dist first (or fails if ui-dist is older than ui/ when --no-r
 mocks window.__TAURI__ using RFC 5737 reserved IPv4 addresses only (matching src/dc/vps/snapshot.rs
 and test-agentisland-console.cjs), and verifies:
   - 4 card states (loading, error, no-ai, rich with .ours + external)
-  - folded card + #history .hscope
+  - folded card + #t3-btn workbench entry
   - .host .star (starred & unstarred)
   - .vv-net GitHub proxy 3 states (off, on without local proxy, active)
 across both dark and light color schemes, asserting 0 console/page errors.
@@ -181,48 +181,6 @@ window.__TAURI__ = {
           });
         case 'dc_transfer_list':
           return Promise.resolve([]);
-        case 'dc_chat_roles':
-          return Promise.resolve(['规划', '实现', '审查'].slice(0, args.n || 2));
-        case 'dc_chat_focus_take':
-          return Promise.resolve(null);
-        case 'dc_chat_list':
-          if (mode === 'no-ai') return Promise.resolve([]);
-          return Promise.resolve([
-            {
-              id: 'chat-demo',
-              title: '优化 WebSocket 心跳重连与退避策略',
-              busy: true,
-              created_ms: now - 180000,
-              spec: {
-                host: 'hk-prod',
-                cwd: '/srv/agent-api',
-                files: ['src/ws.rs'],
-                mode: 'pipeline',
-                members: [{ kind: 'claude', role: '规划' }, { kind: 'codex', role: '实现' }],
-              },
-            },
-            {
-              id: 'chat-tokyo',
-              title: '排查 GPU 推理显存泄漏',
-              busy: false,
-              created_ms: now - 7200000,
-              spec: {
-                host: 'tokyo-gpu',
-                cwd: '/opt/infer',
-                files: [],
-                mode: 'single',
-                members: [{ kind: 'claude', role: '' }],
-              },
-            },
-          ]);
-        case 'dc_chat_events':
-          return Promise.resolve([
-            { kind: 'user', chat_id: 'chat-demo', text: '把心跳超时改为 15 秒并补单测。' },
-            { kind: 'turn_start', chat_id: 'chat-demo', turn: 1, member: 0, label: 'Claude Code', stage: '规划', at: now - 120000 },
-            { kind: 'event', chat_id: 'chat-demo', turn: 1, member: 0, ev: { type: 'text', delta: false, text: '已确认 `src/ws.rs` 超时常量位置，准备切到 15s 并补充退避单测。' } },
-            { kind: 'event', chat_id: 'chat-demo', turn: 1, member: 0, ev: { type: 'done', ok: true, cost_usd: 0.012, duration_ms: 4800 } },
-            { kind: 'turn_end', chat_id: 'chat-demo', turn: 1, member: 0, ok: true },
-          ]);
         default:
           return Promise.resolve(null);
       }
@@ -263,9 +221,10 @@ def assert_dom(page, scenario, proxy_mode):
         assert card.locator(".vv-clis .chip[data-cli]").count() == 4
         assert card.locator(".vv-proc.ours").count() == 2
         assert card.locator(".vv-proc:not(.ours)").count() == 2
-        assert card.locator('.vv-proc.ours button[data-act="open-chat"]').count() == 1
+        assert card.locator(".vv-proc.ours .vv-src", has_text="本应用启动").count() == 2
         assert card.locator(".vv-proc:not(.ours) .vv-src", has_text="外部").count() == 1
         assert card.locator(".vv-procs > .empty", has_text="另有 2 个未列出").is_visible()
+        assert page.locator("#t3-btn").is_visible(), "expected #t3-btn workbench entry"
         net = card.locator(".vv-net")
         assert net.is_visible(), "expected .vv-net GitHub proxy row"
         if proxy_mode == "off":
@@ -335,11 +294,7 @@ def main():
                         page.wait_for_timeout(120)
                         assert "folded" in (page.locator("#vps-view").get_attribute("class") or "")
                         assert page.locator("#vps-view dl.vv-facts").count() == 0
-                        page.locator("#history-btn").click()
-                        page.wait_for_timeout(150)
-                        assert page.locator("#history .hscope").is_visible()
-                        assert page.locator('#history .hscope button[data-act="history-scope"]').is_visible()
-                        out_fold = args.out / f"vps-card-folded-history-{scheme}.png"
+                        out_fold = args.out / f"vps-card-folded-{scheme}.png"
                         page.screenshot(path=str(out_fold))
                         print(f"CAPTURED: {out_fold.name} (errors={len(errs)})")
                     ctx.close()
