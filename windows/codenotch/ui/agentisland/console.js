@@ -219,6 +219,7 @@
     [/^(.+) is not installed on (.+) \(or not on the login PATH\)$/, '$2 上没有安装 $1（或不在登录 shell 的 PATH 里）'],
     [/^folder (.+) not found on (.+)$/, '$2 上找不到文件夹 $1'],
     [/^(.+) is not in the VPS folder$/, '$1 不在 VPS 文件夹的 config 里'],
+    [/^(.+) is tunnel-only \(SessionType none\): it runs no commands$/, '$1 只用来开隧道（config 里写了 SessionType none），不能在上面运行命令'],
     [/^(.+) is not a folder$/, '$1 不是文件夹'],
     [/^(.+) already exists; pick it as an existing key$/, '$1 已存在，请在「密钥」里选择使用已有的'],
     [/^(.+) already exists$/, '$1 已存在'],
@@ -638,11 +639,14 @@
       const sub = el('span', 'sub', `${h.user ? h.user + '@' : ''}${h.hostname || h.alias}${h.port && h.port !== 22 ? ':' + h.port : ''}`);
       const ag = el('span', 'agents');
       if (p && p.agents) for (const a of p.agents) ag.appendChild(el('span', 'chip', AGENTS[a] ? AGENTS[a].label : a));
-      if (p && p.error) ag.appendChild(el('span', 'chip bad', '连接失败'));
+      // SessionType none: kept for its port forwards; files, status and t3 all need commands
+      if (h.tunnel_only) ag.appendChild(el('span', 'chip tunnel', '仅隧道'));
+      else if (p && p.error) ag.appendChild(el('span', 'chip bad', '连接失败'));
       else if (!p && rc && rc.state === 'down') ag.appendChild(el('span', 'chip', '离线'));
       else if (!p && rc && rc.state === 'up' && rc.ms != null) ag.appendChild(el('span', 'chip ms', rc.ms + ' ms'));
       row.append(dot, el('span', 'txt', null)); row.lastChild.append(name, sub, ag);
-      row.title = p && p.error ? zhError(p.error) : p ? p.system : rc ? reachTip(rc) : '点击查看这台 VPS';
+      row.title = h.tunnel_only ? 'config 里这台写了 SessionType none：ssh 登录后不运行任何命令，只用来转发端口，所以看不了文件、状态，也跑不了 t3。ssh 终端会建立它的隧道'
+        : p && p.error ? zhError(p.error) : p ? p.system : rc ? reachTip(rc) : '点击查看这台 VPS';
       row.onclick = () => selectHost(h.alias, 'console');
       row.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); row.onclick(); } };
       const starred = ui.starred.includes(h.alias);
@@ -669,7 +673,7 @@
     renderSide(); renderPaneHeads();
     const p1 = ui.panes[1];
     if (!p1.host && !p1.path) {
-      const first = ui.hosts.find(h => ui.reach[h.alias] && ui.reach[h.alias].state === 'up');
+      const first = ui.hosts.find(h => !h.tunnel_only && ui.reach[h.alias] && ui.reach[h.alias].state === 'up');
       if (first) { p1.host = first.alias; p1.path = '~'; p1.sel.clear(); loadPane(1); }
     }
   }

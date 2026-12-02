@@ -29,6 +29,7 @@
     [/^timed out after (\d+)s$/, '$1 秒内没有响应'],
     [/^the t3 window is closed$/, '窗口已经关闭'],
     [/^(.+) is not in the VPS folder$/, '$1 不在 VPS 文件夹的 config 里'],
+    [/^(.+) is tunnel-only \(SessionType none\): it runs no commands$/, '$1 只用来开隧道（config 里写了 SessionType none），不能在上面运行命令'],
     [/^.*Permission denied \(publickey.*$/, '公钥认证失败：$&'],
     [/^.*Connection refused.*$/, '连接被拒绝：$&'],
     [/^.*Connection timed out.*$/, '连接超时：$&'],
@@ -41,9 +42,12 @@
     return m;
   }
 
-  /** Online first, then unknown, offline last; config order inside each group. */
+  /**
+   * Online first, then unknown, then offline; entries kept only for their tunnels (SessionType
+   * none) at the very end, as they can never run t3. Config order inside each group.
+   */
   function sortHosts(hosts, reach) {
-    const rank = h => ({ up: 0, unknown: 1, down: 2 }[(reach[h.alias] || {}).state] ?? 1);
+    const rank = h => (h.tunnel_only ? 3 : { up: 0, unknown: 1, down: 2 }[(reach[h.alias] || {}).state] ?? 1);
     return hosts.map((h, i) => [h, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
   }
 
@@ -69,7 +73,7 @@
     if (!status) return null;
     if (status.pick) return status.pick;
     if (status.current || !status.last) return null;
-    if (!(hosts || []).some(h => h.alias === status.last)) return null;
+    if (!(hosts || []).some(h => h.alias === status.last && !h.tunnel_only)) return null;
     if (((reach || {})[status.last] || {}).state === 'down') return null;
     return status.last;
   }
@@ -98,9 +102,21 @@
     const shown = sortHosts(ui.hosts, ui.reach).filter(h => matches(h, ui.query));
     const known = Object.values(ui.reach).filter(r => r.state !== 'unknown');
     $('#sum').textContent = ui.hosts.length ? `在线 ${known.filter(r => r.state === 'up').length}/${ui.hosts.length}` : '';
-    let offline = false;
+    let offline = false, tunnels = false;
     for (const h of shown) {
       const r = ui.reach[h.alias] || {};
+      if (h.tunnel_only) {
+        // Logs in and runs nothing: a click would only wait out the timeout
+        if (!tunnels) { tunnels = true; list.appendChild(el('div', 'sec', '只开隧道（不能运行 t3）')); }
+        const row = el('button', 'row off');
+        row.disabled = true;
+        row.title = 'config 里这台写了 SessionType none：ssh 登录后不运行任何命令，只用来转发端口，所以跑不了 t3。要在这台机器上用 t3，请在 config 里另加一个没有 SessionType none 的 Host 指向它';
+        const nm = el('span', 'nm');
+        nm.append(el('span', 'a', h.alias), el('span', 'h', `${h.user ? h.user + '@' : ''}${h.hostname || ''}`));
+        row.append(el('span', 'dot'), nm, el('span', 'tag', '仅隧道'));
+        list.appendChild(row);
+        continue;
+      }
       if (r.state === 'down' && !offline) { offline = true; list.appendChild(el('div', 'sec', '离线')); }
       const row = el('button', 'row' + (ui.status && ui.status.current === h.alias ? ' cur' : '') + (r.state === 'down' ? ' off' : ''));
       row.title = r.state === 'up' ? `ssh 可连（${r.ms} ms）` : r.state === 'down' ? 'ssh 端口连不上' : '在线状态未知';

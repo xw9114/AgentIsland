@@ -62,3 +62,12 @@ test('the window reopens on the VPS of last time, unless told otherwise', () => 
   assert.equal(P.autoPick({}, hosts, {}), null);
   assert.equal(P.autoPick(null, hosts, {}), null);
 });
+
+test('tunnel-only entries (SessionType none) sort last and are never reopened', () => {
+  const hosts = [{ alias: 'tun', tunnel_only: true }, { alias: 'a' }, { alias: 'b' }];
+  const reach = { tun: { state: 'up' }, a: { state: 'down' }, b: { state: 'up' } };
+  assert.deepEqual(P.sortHosts(hosts, reach).map(h => h.alias), ['b', 'a', 'tun'], 'below even the offline ones');
+  assert.equal(P.autoPick({ last: 'tun' }, hosts, reach), null);
+  assert.equal(P.autoPick({ last: 'b' }, hosts, reach), 'b');
+  assert.equal(P.zhT3('tun is tunnel-only (SessionType none): it runs no commands'), 'tun 只用来开隧道（config 里写了 SessionType none），不能在上面运行命令');
+});

@@ -107,3 +107,12 @@ test('add / edit errors read in Chinese', () => {
   assert.match(D.zhVps('address: a host name or an IP address'), /IP \/ 主机名不对/);
   assert.equal(D.zhVps('something else'), 'something else');
 });
+
+test('a tunnel-only VPS in the dock is marked and never looked at', () => {
+  const hosts = [{ alias: 'tun', tunnel_only: true }, { alias: 'box' }];
+  const reach = { tun: { state: 'up', ms: 20 }, box: { state: 'up', ms: 30 } };
+  const rows = D.dockRows(['tun', 'box'], hosts, reach, {}, [], {}, 0);
+  assert.deepEqual(rows.map(r => [r.alias, r.tunnel]), [['tun', true], ['box', false]]);
+  assert.deepEqual(D.dueLooks(rows, 0), ['box'], 'no ssh login that would only wait out its timeout');
+  assert.match(D.zhVps('tun is tunnel-only (SessionType none): it runs no commands'), /只用来开隧道/);
+});

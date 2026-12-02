@@ -44,12 +44,19 @@ pub fn hosts(dir: &Path) -> Result<Vec<sshconfig::HostEntry>, String> {
     }
 }
 
-fn known_alias(dir: &Path, alias: &str) -> Result<(), String> {
-    if hosts(dir)?.iter().any(|h| h.alias == alias) {
-        Ok(())
-    } else {
-        Err(format!("{alias} is not in {}", config_file(dir).display()))
+/// The entry for `alias`, for something that runs commands there: refused at once when it is
+/// not in the config, or is kept only for its tunnels (a command sent there would just wait out
+/// its timeout).
+pub fn command_host(dir: &Path, alias: &str) -> Result<sshconfig::HostEntry, String> {
+    let h = hosts(dir)?.into_iter().find(|h| h.alias == alias).ok_or_else(|| format!("{alias} is not in the VPS folder"))?;
+    if h.tunnel_only {
+        return Err(sshconfig::tunnel_only_error(alias));
     }
+    Ok(h)
+}
+
+fn known_alias(dir: &Path, alias: &str) -> Result<(), String> {
+    command_host(dir, alias).map(|_| ())
 }
 
 /// Lists a folder on a VPS.
@@ -276,6 +283,22 @@ mod tests {
         assert!(list_remote(&d, "nope", "~").unwrap_err().contains("not in"));
     }
 
+    #[test]
+    fn a_tunnel_only_entry_is_refused_before_ssh_runs() {
+        let d = tmp("tunnel");
+        std::fs::write(config_file(&d), "Host tun
+  HostName 192.0.2.5
+  SessionType none
+Host box
+  HostName 192.0.2.6
+").unwrap();
+        assert_eq!(command_host(&d, "tun").unwrap_err(), "tun is tunnel-only (SessionType none): it runs no commands");
+        assert_eq!(probe(&d, "tun").unwrap_err(), "tun is tunnel-only (SessionType none): it runs no commands");
+        assert_eq!(command_host(&d, "box").unwrap().alias, "box");
+        assert!(command_host(&d, "nope").unwrap_err().contains("not in"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     fn new(alias: &str, key: Option<&str>) -> NewVps {
         NewVps { alias: alias.into(), hostname: "1.2.3.4".into(), user: "root".into(), port: 22, existing_key: key.map(String::from) }
     }
@@ -389,7 +412,7 @@ mod reach_tests {
     use super::*;
 
     fn h(alias: &str, host: Option<&str>, port: Option<u16>, proxied: bool) -> sshconfig::HostEntry {
-        sshconfig::HostEntry { alias: alias.into(), hostname: host.map(String::from), user: None, port, identity_file: None, proxied }
+        sshconfig::HostEntry { alias: alias.into(), hostname: host.map(String::from), user: None, port, identity_file: None, proxied, tunnel_only: false }
     }
 
     #[test]

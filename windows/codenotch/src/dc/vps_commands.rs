@@ -365,9 +365,7 @@ fn new_chat_id() -> String {
 pub fn dc_chat_start(app: AppHandle, spec: chat::ChatSpec) -> Result<String, String> {
     chat::validate(&spec)?;
     let dir = folder(&app);
-    if !vps::hosts(&dir)?.iter().any(|h| h.alias == spec.host) {
-        return Err(format!("{} is not in the VPS folder", spec.host));
-    }
+    vps::command_host(&dir, &spec.host)?;
     let id = new_chat_id();
     chats().lock().unwrap().insert(id.clone(), Arc::new(chat::Chat::new(id.clone(), spec)));
     Ok(id)
@@ -800,7 +798,7 @@ mod key_tests {
     use crate::dc::vps::sshconfig::HostEntry;
 
     fn entry(identity: Option<String>) -> HostEntry {
-        HostEntry { alias: "hk".into(), hostname: None, user: None, port: None, identity_file: identity, proxied: false }
+        HostEntry { alias: "hk".into(), hostname: None, user: None, port: None, identity_file: identity, proxied: false, tunnel_only: false }
     }
 
     #[test]

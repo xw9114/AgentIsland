@@ -30,6 +30,7 @@
    */
   function dockRows(starred, hosts, reach, views, chats, ended, now) {
     const known = new Set((hosts || []).map(h => h.alias));
+    const tunnels = new Set((hosts || []).filter(h => h.tunnel_only).map(h => h.alias));
     const stars = (starred || []).filter(a => known.has(a));
     const shown = stars.length ? stars : (hosts || []).map(h => h.alias);
     return shown.map(alias => {
@@ -48,6 +49,8 @@
       const state = r && r.state === 'down' ? 'down' : v && v.error ? 'err' : r && r.state === 'up' ? 'up' : 'unknown';
       return {
         alias, starred: stars.includes(alias), state, ms: r && r.ms != null ? r.ms : null,
+        // SessionType none: kept for its port forwards, it runs no commands (no looks, no t3)
+        tunnel: tunnels.has(alias),
         facts: look ? { load: look.load && look.load.length ? look.load[0] : null, mem: pct(look.mem), disk: pct(look.disk) } : null,
         agents: look ? (look.procs || []).filter(p => p.kind !== 't3').length : null,
         running: running.length,
@@ -80,7 +83,7 @@
 
   /** Which starred VPSes are due a look (the others are never logged into from here). */
   function dueLooks(rows, now, every) {
-    return rows.filter(r => r.starred && r.state !== 'down' && (r.lookedAt == null || now - r.lookedAt >= (every || LOOK_MS))).map(r => r.alias);
+    return rows.filter(r => r.starred && !r.tunnel && r.state !== 'down' && (r.lookedAt == null || now - r.lookedAt >= (every || LOOK_MS))).map(r => r.alias);
   }
 
   /** Rows shown at once before the list scrolls; half of the next one peeks out below as the hint. */
@@ -116,6 +119,7 @@
     [/^(.+) already exists$/, '$1 已经有了，换个名称'],
     [/^(.+) shares its Host line with other names; edit the config by hand$/, '$1 和别的名字写在同一个 Host 行里，这里不能改，请手动编辑 config'],
     [/^(.+) is not in the VPS folder$/, '$1 不在 VPS 文件夹的 config 里'],
+    [/^(.+) is tunnel-only \(SessionType none\): it runs no commands$/, '$1 只用来开隧道（config 里写了 SessionType none），不能在上面运行命令'],
     [/^pick a key file inside the VPS folder$/, '请选 VPS 文件夹里的密钥'],
     [/^ssh-keygen: (.*)$/, '生成密钥失败：$1'],
     [/^backup: (.*)$/, '备份 config 失败，没有改动：$1'],
@@ -173,8 +177,9 @@
     $('#dock').dataset.mode = ui.starred.length ? 'starred' : 'all';
     const now = Date.now();
     for (const r of all) {
-      const row = el('div', 'dk-row ' + r.state); row.dataset.alias = r.alias; row.tabIndex = 0; row.setAttribute('role', 'button');
-      row.title = r.error ? r.error : `${r.alias}：点击打开它的 t3code 工作台，右键更多`;
+      const row = el('div', 'dk-row ' + r.state + (r.tunnel ? ' tunnel' : '')); row.dataset.alias = r.alias; row.tabIndex = 0; row.setAttribute('role', 'button');
+      row.title = r.tunnel ? `${r.alias}：config 里写了 SessionType none，只用来开隧道，不能运行 t3 或读取状态。右键可以打开终端或编辑`
+        : r.error ? zhVps(r.error) : `${r.alias}：点击打开它的 t3code 工作台，右键更多`;
       const dot = el('span', 'dk-dot ' + r.state);
       const b = badge(r); if (b) dot.appendChild(el('span', 'dk-badge', b));
       if (r.last && r.last.state === 'run') dot.classList.add('run');
@@ -182,7 +187,7 @@
       if (open) {
         const body = el('div', 'dk-body');
         const top = el('div', 'dk-top');
-        top.append(el('span', 'dk-name', r.alias), el('span', 'dk-ms', r.state === 'down' ? '离线' : r.ms != null ? r.ms + ' ms' : ''));
+        top.append(el('span', 'dk-name', r.alias), el('span', 'dk-ms', r.tunnel ? '仅隧道' : r.state === 'down' ? '离线' : r.ms != null ? r.ms + ' ms' : ''));
         body.appendChild(top);
         const f = factsText(r.facts); if (f) body.appendChild(el('div', 'dk-facts', f));
         const l = lastText(r, now); if (l) body.appendChild(el('div', 'dk-last ' + (r.last ? r.last.state : ''), l));
@@ -195,8 +200,10 @@
         star.onclick = ev => { ev.stopPropagation(); invoke('dc_vps_star_set', { alias: r.alias, on: !r.starred }).catch(() => {}); };
         row.appendChild(star);
       }
-      row.onclick = () => openWorkbench(r.alias);
-      row.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openWorkbench(r.alias); } };
+      // A tunnel entry has no workbench: its click would only be refused
+      const act = () => { if (!r.tunnel) openWorkbench(r.alias); };
+      row.onclick = act;
+      row.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); act(); } };
       row.oncontextmenu = ev => { ev.preventDefault(); openMenu(ev.clientX, ev.clientY, r.alias); };
       list.appendChild(row);
     }
@@ -322,11 +329,12 @@
     closeMenu();
     const m = el('div', 'dk-menu'); m.setAttribute('role', 'menu'); m.dataset.alias = alias;
     const item = (label, act, fn) => { const b = el('button', null, label); b.dataset.act = act; b.onclick = () => { closeMenu(); fn(); }; m.appendChild(b); };
-    item('打开 t3code 工作台', 't3', () => openWorkbench(alias));
+    const tunnel = (ui.hosts.find(h => h.alias === alias) || {}).tunnel_only;
+    if (!tunnel) item('打开 t3code 工作台', 't3', () => openWorkbench(alias));
     item('在控制台中打开（文件、状态）', 'console', () => openInConsole(alias));
     item('打开 ssh 终端', 'terminal', () => invoke('dc_vps_terminal', { alias }).catch(() => {}));
     item('编辑（IP / 用户 / 端口）…', 'edit', () => openCard('edit', alias));
-    item('立即刷新', 'look', () => look(alias, true));
+    if (!tunnel) item('立即刷新', 'look', () => look(alias, true));
     const starred = ui.starred.includes(alias);
     item(starred ? '取消加星' : '加星', starred ? 'unstar' : 'star', () => invoke('dc_vps_star_set', { alias, on: !starred }).catch(() => {}));
     m.style.left = '4px'; m.style.top = Math.max(4, y - 8) + 'px';

@@ -14,6 +14,14 @@ pub struct HostEntry {
     pub identity_file: Option<String>,
     /// Reached through ProxyJump / ProxyCommand: a direct port check says nothing about it.
     pub proxied: bool,
+    /// `SessionType none`: an entry kept for its port forwards. ssh logs in and runs nothing, so a
+    /// command sent there never answers; nothing that runs commands may use it.
+    pub tunnel_only: bool,
+}
+
+/// Why a tunnel-only entry is refused, in the words the pages turn into Chinese.
+pub fn tunnel_only_error(alias: &str) -> String {
+    format!("{alias} is tunnel-only (SessionType none): it runs no commands")
 }
 
 fn is_pattern(alias: &str) -> bool {
@@ -39,6 +47,8 @@ pub fn parse(text: &str) -> Vec<HostEntry> {
     let mut out: Vec<HostEntry> = Vec::new();
     // Indices in `out` the current `Host` line opened (one line may name several hosts)
     let mut current: Vec<usize> = Vec::new();
+    // Hosts whose SessionType was already given (the first one wins)
+    let mut session_set: Vec<usize> = Vec::new();
     for raw in text.lines() {
         let Some((key, value)) = split_line(raw) else { continue };
         match key.as_str() {
@@ -48,7 +58,7 @@ pub fn parse(text: &str) -> Vec<HostEntry> {
                     if is_pattern(alias) || out.iter().any(|h| h.alias == alias) {
                         continue;
                     }
-                    out.push(HostEntry { alias: alias.to_string(), hostname: None, user: None, port: None, identity_file: None, proxied: false });
+                    out.push(HostEntry { alias: alias.to_string(), hostname: None, user: None, port: None, identity_file: None, proxied: false, tunnel_only: false });
                     current.push(out.len() - 1);
                 }
             }
@@ -63,6 +73,10 @@ pub fn parse(text: &str) -> Vec<HostEntry> {
                         "port" if h.port.is_none() => h.port = value.parse().ok(),
                         "identityfile" if h.identity_file.is_none() => h.identity_file = Some(value.clone()),
                         "proxyjump" | "proxycommand" if !value.eq_ignore_ascii_case("none") => h.proxied = true,
+                        "sessiontype" if !session_set.contains(&i) => {
+                            session_set.push(i);
+                            h.tunnel_only = value.eq_ignore_ascii_case("none");
+                        }
                         _ => {}
                     }
                 }
@@ -194,6 +208,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_entry_kept_for_its_tunnels_is_marked() {
+        let h = parse("Host tun
+  HostName 192.0.2.5
+  SessionType none
+  LocalForward 1080 127.0.0.1:1080
+Host box
+  HostName 192.0.2.6
+  SessionType=default
+  SessionType none
+Host both other
+  sessiontype NONE
+");
+        let t: Vec<(&str, bool)> = h.iter().map(|x| (x.alias.as_str(), x.tunnel_only)).collect();
+        assert_eq!(t, vec![("tun", true), ("box", false), ("both", true), ("other", true)], "the first SessionType wins, as in ssh");
+    }
+
+    #[test]
     fn editing_a_host_changes_only_its_address_user_and_port() {
         let text = "Host a\n  HostName 192.0.2.1\n  User root\n  Port 22\n  IdentityFile k\n  RemoteForward 127.0.0.1:8000 127.0.0.1:8000\n\nHost b\n  HostName 192.0.2.2\n";
         let out = edit_block(text, "a", "198.51.100.7", "ubuntu", 2222).unwrap();
@@ -308,7 +339,7 @@ Host box.local
     fn rendered_block_parses_back() {
         let b = render_block(&NewHost { alias: "hk".into(), hostname: "9.9.9.9".into(), user: "root".into(), port: 2222, identity_file: "C:/Users/me/.ssh/hk_ed25519".into() });
         let h = parse(&b);
-        assert_eq!(h, vec![HostEntry { alias: "hk".into(), hostname: Some("9.9.9.9".into()), user: Some("root".into()), port: Some(2222), identity_file: Some("C:/Users/me/.ssh/hk_ed25519".into()), proxied: false }]);
+        assert_eq!(h, vec![HostEntry { alias: "hk".into(), hostname: Some("9.9.9.9".into()), user: Some("root".into()), port: Some(2222), identity_file: Some("C:/Users/me/.ssh/hk_ed25519".into()), proxied: false, tunnel_only: false }]);
     }
 
     #[test]

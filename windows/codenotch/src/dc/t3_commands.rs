@@ -212,9 +212,7 @@ pub async fn dc_t3_connect(app: AppHandle, alias: String, repair: bool) -> Resul
 
 fn connect(app: &AppHandle, alias: &str, repair: bool) -> Result<(), String> {
     let dir = folder(app);
-    if !vps::hosts(&dir)?.iter().any(|h| h.alias == alias) {
-        return Err(format!("{alias} is not in the VPS folder"));
-    }
+    vps::command_host(&dir, alias)?;
     let config = vps::config_file(&dir);
     let links_path = t3::links_file();
     let mut links = t3::load(&links_path);
@@ -460,9 +458,7 @@ fn install(app: &AppHandle, alias: &str) -> Result<(), String> {
     }
     let _busy = Busy(alias.to_string());
     let dir = folder(app);
-    if !vps::hosts(&dir)?.iter().any(|h| h.alias == alias) {
-        return Err(format!("{alias} is not in the VPS folder"));
-    }
+    vps::command_host(&dir, alias)?;
     let config = vps::config_file(&dir);
     let remote = |cmd: &str, stdin: Option<&str>, secs: u64| with_retry(|| shell::run(&shell::ssh_exe(), &shell::ssh_args(&config, alias, cmd), stdin.map(str::as_bytes), Duration::from_secs(secs)));
 
