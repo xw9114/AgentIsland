@@ -107,9 +107,15 @@ fn open_now(app: &AppHandle) -> Result<(), String> {
         .build()
         .map_err(|e| e.to_string())?;
     let size = window.inner_size().map_err(|e| e.to_string())?.to_logical::<f64>(window.scale_factor().unwrap_or(1.0));
+    let app_ = app.clone();
     window
         .add_child(
-            tauri::webview::WebviewBuilder::new(MAIN, tauri::WebviewUrl::App("agentisland/t3home.html".into())).auto_resize(),
+            tauri::webview::WebviewBuilder::new(MAIN, tauri::WebviewUrl::App("agentisland/t3home.html".into()))
+                .auto_resize()
+                .on_new_window(move |url, _| {
+                    open_from_t3(&app_, url);
+                    tauri::webview::NewWindowResponse::Deny
+                }),
             LogicalPosition::new(0.0, 0.0),
             size,
         )
@@ -290,6 +296,13 @@ fn forward(config: &std::path::Path, alias: &str, port: u16) -> Result<(), Strin
     if !t3::local_port_free(port) {
         return Err(format!("port {port} is in use on this machine"));
     }
+    let child = spawn_forward(config, alias, port)?;
+    tunnels().lock().unwrap().insert(alias.to_string(), Tunnel { port, child });
+    Ok(())
+}
+
+/// Starts `ssh -N -L 127.0.0.1:port:127.0.0.1:port` to the VPS and waits until it listens here.
+fn spawn_forward(config: &std::path::Path, alias: &str, port: u16) -> Result<Child, String> {
     let mut cmd = Command::new(shell::ssh_exe());
     cmd.args(t3::tunnel_args(config, alias, port)).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     #[cfg(windows)]
@@ -325,8 +338,94 @@ fn forward(config: &std::path::Path, alias: &str, port: u16) -> Result<(), Strin
             let _ = e.read_to_end(&mut sink);
         });
     }
-    tunnels().lock().unwrap().insert(alias.to_string(), Tunnel { port, child });
+    Ok(child)
+}
+
+/// How long the forward for a sign-in's last redirect stays up: time enough to sign in.
+const CALLBACK_TTL: Duration = Duration::from_secs(600);
+
+/// The forward for the sign-in in progress (one at a time).
+fn callback() -> &'static Mutex<Option<Child>> {
+    static C: OnceLock<Mutex<Option<Child>>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(None))
+}
+
+fn stop_callback() {
+    if let Some(mut c) = callback().lock().ok().and_then(|mut c| c.take()) {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+}
+
+/// The loopback port a sign-in page sends the browser back to (`redirect_uri=http://127.0.0.1:<port>/…`):
+/// t3 on the VPS listens there for the end of an OAuth sign-in (Antigravity, Codex). Ports below
+/// 1024 are never one of those.
+fn loopback_redirect_port(url: &tauri::Url) -> Option<u16> {
+    let (_, r) = url.query_pairs().find(|(k, _)| k == "redirect_uri")?;
+    let r = tauri::Url::parse(&r).ok()?;
+    let loopback = r.scheme() == "http" && matches!(r.host_str(), Some("127.0.0.1" | "localhost"));
+    r.port().filter(|p| loopback && *p >= 1024)
+}
+
+/// Forwards `port` here to the same port on the VPS on screen, for CALLBACK_TTL, so the browser's
+/// last redirect of a sign-in reaches t3 there.
+fn forward_callback(app: &AppHandle, port: u16) -> Result<(), String> {
+    let alias = current().lock().unwrap().clone().ok_or("no VPS on screen")?;
+    stop_callback();
+    if !t3::local_port_free(port) {
+        return Err(format!("port {port} is in use on this machine"));
+    }
+    let child = spawn_forward(&vps::config_file(&folder(app)), &alias, port)?;
+    let id = child.id();
+    *callback().lock().unwrap() = Some(child);
+    std::thread::spawn(move || {
+        std::thread::sleep(CALLBACK_TTL);
+        // Only this sign-in's forward: a later one replaced it and keeps its own time
+        if callback().lock().unwrap().as_ref().map(Child::id) == Some(id) {
+            stop_callback();
+        }
+    });
     Ok(())
+}
+
+/// A page the t3 app opens (`window.open`: a provider's sign-in link, a link in a chat) goes to
+/// the system browser. Without a handler the webview drops it, and Google refuses sign-in inside
+/// an embedded webview anyway. A sign-in that ends on a loopback port of the VPS gets that port
+/// forwarded first, so it completes on its own; if that fails, t3's own "paste the final
+/// localhost URL" box still works.
+fn open_from_t3(app: &AppHandle, url: tauri::Url) {
+    if !matches!(url.scheme(), "http" | "https") {
+        return; // window.open("") reserving a tab, or a scheme the browser should not get from a remote page
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Some(port) = loopback_redirect_port(&url) {
+            if let Err(e) = forward_callback(&app, port) {
+                crate::applog(&format!("t3 sign-in: forwarding port {port}: {e}"));
+            }
+        }
+        open_in_browser(url.as_str());
+    });
+}
+
+fn open_in_browser(url: &str) {
+    // Not `cmd /C start`: cmd splits an OAuth link at its `&`s
+    #[cfg(windows)]
+    let mut cmd = {
+        use std::os::windows::process::CommandExt;
+        let mut c = Command::new("rundll32.exe");
+        c.args(["url.dll,FileProtocolHandler", url]).creation_flags(0x0800_0000);
+        c
+    };
+    #[cfg(not(windows))]
+    let mut cmd = {
+        let mut c = Command::new("xdg-open");
+        c.arg(url);
+        c
+    };
+    if let Err(e) = cmd.spawn() {
+        crate::applog(&format!("t3: cannot open the browser: {e}"));
+    }
 }
 
 // ---------------------------------------------------------------- installing t3 on a VPS
@@ -580,6 +679,7 @@ fn bind_to_app(_child: &Child) {}
 /// Ends every forward (the window closed, or the app quits). `t3 serve` keeps running on the VPS,
 /// with its threads, until it is stopped there.
 pub fn close_tunnels() {
+    stop_callback();
     let Some(map) = tunnels().lock().ok().map(|mut m| std::mem::take(&mut *m)) else { return };
     for (_, mut t) in map {
         let _ = t.child.kill();
@@ -600,5 +700,28 @@ mod tests {
         assert!(p.y + s.height <= 300.0);
         let (p, s) = panel_rect(800.0, 600.0, true);
         assert_eq!((p.x, s.width, s.height), (800.0 - 46.0 - 12.0, 46.0, 46.0));
+    }
+
+    fn port_of(url: &str) -> Option<u16> {
+        loopback_redirect_port(&tauri::Url::parse(url).unwrap())
+    }
+
+    #[test]
+    fn a_sign_in_that_ends_on_the_vps_loopback_gets_its_port() {
+        // Antigravity (Google) and Codex: the redirect comes back to t3 on 127.0.0.1:<random>
+        let google = "https://accounts.google.com/o/oauth2/v2/auth?client_id=x&response_type=code\
+                      &redirect_uri=http%3A%2F%2F127.0.0.1%3A43117%2Fauth%2Fcallback&state=s";
+        assert_eq!(port_of(google), Some(43117));
+        assert_eq!(port_of("https://auth.example.com/authorize?redirect_uri=http://localhost:1455/auth/callback"), Some(1455));
+    }
+
+    #[test]
+    fn other_links_forward_nothing() {
+        assert_eq!(port_of("https://example.com/docs"), None, "no redirect");
+        assert_eq!(port_of("https://auth.example.com/a?redirect_uri=https%3A%2F%2Fexample.com%2Fcb"), None, "a web redirect");
+        assert_eq!(port_of("https://auth.example.com/a?redirect_uri=http%3A%2F%2F192.0.2.7%3A8080%2Fcb"), None, "not loopback");
+        assert_eq!(port_of("https://auth.example.com/a?redirect_uri=http%3A%2F%2F127.0.0.1%3A443%2Fcb"), None, "a system port");
+        assert_eq!(port_of("https://auth.example.com/a?redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb"), None, "no port");
+        assert_eq!(port_of("https://auth.example.com/a?redirect_uri=not%20a%20url"), None);
     }
 }
