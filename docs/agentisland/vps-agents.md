@@ -202,7 +202,7 @@
     - **配置卡片**：+ 或右键「编辑」时，在浮窗朝屏幕内侧的一边滑出卡片（`body[data-side]` 决定方向），不在窄浮窗里塞表单。添加：名称、IP/主机名、用户（默认 root）、端口（默认 22）、密钥（生成新的，或用文件夹里已有的）；生成新密钥时自动打开终端输一次密码装公钥。编辑：只改 IP、用户、端口（`dc_vps_edit` → `sshconfig::edit_block`），名称不改，因为它是加星、t3 配对和控制台记录的键；改前备份 config，块里其他行（IdentityFile、RemoteForward 等）、注释、每行自己的换行符都原样保留；一个 Host 行写了多个名字时拒绝修改。保存成功 2.5 秒后卡片自动收起。卡片打开期间鼠标移开不会收起，Esc 或 × 关闭。浮窗本来不抢焦点，打开卡片时调用 `dc_vpsdock_focus` 以便输入。
     - **贴边收起**：浮窗贴在屏幕左右边缘时（默认位置，或拖到边缘吸附），鼠标离开就缩成 4 px 宽的指示条，每台 VPS 一段、按状态着色；鼠标碰到就直接弹出卡片。不贴边（拖到屏幕中间）时只收成圆点列。固定（📌）、卡片、菜单、拖动中、没有 VPS 时都不收起（纯函数 `shouldTuck`）。`dc_vpsdock_fit` 返回 `{side, edge}` 告诉页面这两件事。
     - 功能性布局（指示条宽度、卡片位置、左右镜像）写在 `vpsdock-layout.css`，经用户同意由 Claude 维护；配色、动效（卡片滑出动画）、细节归 UI & QA 的 `vpsdock.css`。
-  - 悬停判断不依赖 DOM 的 `mouseleave`，因为它在不抢焦点的透明窗口里不可靠（见 main.rs 的 `start_pointer_watchdog`）。改为 Rust 每 80 毫秒比较一次系统光标和窗口位置，变化时发 `dc://vpsdock-pointer`。
+  - 悬停判断不依赖 DOM 的 `mouseleave`，因为它在不抢焦点的透明窗口里不可靠（见 main.rs 的 `start_pointer_watchdog`）。改为 Rust 每 80 毫秒比较一次系统光标和窗口位置，变化时发 `dc://vpsdock-pointer`。比较的不是整个窗口，而是页面实际画出来的部分：窗口为了阴影不被裁掉，会在胶囊周围留一圈透明边，页面每次 `dc_vpsdock_fit` 都附上浮窗、指示条、卡片、菜单各自的方框（`solid`）。光标只有碰到这些方框才算进入；在透明边上时窗口设为 `set_ignore_cursor_events(true)`，点击直接落到下面的程序上。拖动中整个窗口都算实心。
   - `vpsdock.css` 只是能用的布局基线，视觉归 UI & QA。
 - **顺带修复：配置文件的写入**。真机验证时，run.log 里出现过一次「config.json could not be read (EOF…)，running on defaults」。原因是 `save_checked` 用的 `fs::write` 会先清空文件，而应用运行时会反复重新读 `config.json`（usage、hooks、harness 各处，hook 程序也读），读的一方正好读在清空和写入之间。那一次只是临时用了默认值，没有写回去，所以设置没有丢。现在改为「先写临时文件，再整体替换」（`config::replace_file`），替换失败时才退回直接写入。
 - **验证**：

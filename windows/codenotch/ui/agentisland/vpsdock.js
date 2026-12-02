@@ -222,7 +222,12 @@
       const menu = ui.menu ? ui.menu.getBoundingClientRect() : null;
       const w = Math.ceil(Math.max(box.right, menu ? menu.right : 0));
       const h = Math.ceil(Math.max(box.bottom, menu ? menu.bottom : 0));
-      invoke('dc_vpsdock_fit', { width: w, height: h }).then(p => {
+      // What is drawn, as opposed to the room #wrap leaves around it for shadows: only these catch
+      // the cursor (open the dock, take clicks); the rest lets clicks through to what is underneath
+      const solid = ['#dock', '#strip', '#card'].map(q => $(q)).concat(ui.menu ? [ui.menu] : [])
+        .filter(n => n && !n.hidden).map(n => n.getBoundingClientRect())
+        .filter(r => r.width > 0 && r.height > 0).map(r => [r.left, r.top, r.width, r.height]);
+      invoke('dc_vpsdock_fit', { width: w, height: h, solid }).then(p => {
         if (!p) return;
         const changed = p.side !== ui.place.side || p.edge !== ui.place.edge;
         ui.place = p;
@@ -296,6 +301,8 @@
     ui.saving = false; $('#card-save').disabled = false;
   });
   $('#card-close').onclick = () => closeCard();
+  // Slid out: measured where it came to rest, not part-way (the solid boxes follow the drawing)
+  $('#card').addEventListener('animationend', ev => { if (ev.target === $('#card')) fit(); });
 
   /** The tray's "添加 VPS…": taken once, whether it came before the page was there or after. */
   function takeAdd() { invoke('dc_vpsdock_take_add').then(yes => { if (yes) openCard('add'); }).catch(() => {}); }

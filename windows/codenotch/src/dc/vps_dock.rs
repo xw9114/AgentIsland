@@ -196,11 +196,46 @@ pub fn place_of(work: Rect, anchor: Option<DockAnchor>) -> DockPlace {
     }
 }
 
+/// The parts of the window the page actually draws (the dock, its strip, the card, the menu), in
+/// physical px from the window's corner. The rest is the transparent room its shadows need: the
+/// cursor there neither opens the dock nor stops at it (clicks go through to what is underneath).
+/// Empty: the whole window counts, as before the page says otherwise.
+static SOLID: std::sync::Mutex<Vec<Rect>> = std::sync::Mutex::new(Vec::new());
+
+/// Whether the cursor `cur` (physical, screen) is on a solid part of a window at `pos` of `size`.
+pub fn on_solid(solid: &[Rect], pos: (i32, i32), size: (u32, u32), cur: (f64, f64)) -> bool {
+    let within = |(x, y, w, h): Rect| {
+        let (l, t) = ((pos.0 + x) as f64, (pos.1 + y) as f64);
+        cur.0 >= l && cur.1 >= t && cur.0 < l + w as f64 && cur.1 < t + h as f64
+    };
+    if solid.is_empty() {
+        within((0, 0, size.0, size.1))
+    } else {
+        solid.iter().any(|&r| within(r))
+    }
+}
+
+/// Logical page boxes `[x, y, width, height]` as physical window rects (outward, never a gap).
+fn solid_rects(scale: f64, boxes: &[[f64; 4]]) -> Vec<Rect> {
+    boxes
+        .iter()
+        .filter(|b| b[2] > 0.0 && b[3] > 0.0)
+        .map(|b| {
+            let (l, t) = ((b[0] * scale).floor(), (b[1] * scale).floor());
+            let (r, bt) = (((b[0] + b[2]) * scale).ceil(), ((b[1] + b[3]) * scale).ceil());
+            (l as i32, t as i32, (r - l) as u32, (bt - t) as u32)
+        })
+        .collect()
+}
+
 /// The page's measured size (logical px): the window takes it, keeps to its anchor, and shows.
+/// `solid`: the boxes it draws in (see SOLID); left out, the whole window counts.
 #[tauri::command]
-pub fn dc_vpsdock_fit(app: AppHandle, width: f64, height: f64) -> Result<DockPlace, String> {
+pub fn dc_vpsdock_fit(app: AppHandle, width: f64, height: f64, solid: Option<Vec<[f64; 4]>>) -> Result<DockPlace, String> {
     let win = app.get_webview_window(DOCK).ok_or("the VPS dock is closed")?;
-    let size = physical(win.scale_factor().unwrap_or(1.0), (width, height));
+    let scale = win.scale_factor().unwrap_or(1.0);
+    *SOLID.lock().unwrap() = solid_rects(scale, solid.as_deref().unwrap_or(&[]));
+    let size = physical(scale, (width, height));
     let anchor = saved_anchor(&app);
     let point = anchor.map(|a| (if a.right { a.x - 1 } else { a.x }, a.cy));
     let (work, _) = work_area_at(&app, point).ok_or("no screen")?;
@@ -356,8 +391,8 @@ fn set_enabled(app: &AppHandle, on: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Tells the page when the cursor comes onto or leaves the dock (`dc://vpsdock-pointer`), and
-/// ends with the window.
+/// Tells the page when the cursor comes onto or leaves the dock's solid parts
+/// (`dc://vpsdock-pointer`), lets clicks through the transparent rest, and ends with the window.
 fn watch_pointer(app: AppHandle) {
     std::thread::spawn(move || {
         let mut last: Option<bool> = None;
@@ -368,9 +403,11 @@ fn watch_pointer(app: AppHandle) {
                 continue;
             }
             let (Ok(pos), Ok(size), Ok(cur)) = (w.outer_position(), w.outer_size(), app.cursor_position()) else { continue };
-            let inside = cur.x >= pos.x as f64 && cur.y >= pos.y as f64 && cur.x < pos.x as f64 + size.width as f64 && cur.y < pos.y as f64 + size.height as f64;
+            // In the hand it is all solid: the drag must not lose the cursor to what is underneath
+            let inside = DRAGGING.load(Ordering::SeqCst) || on_solid(&SOLID.lock().unwrap(), (pos.x, pos.y), (size.width, size.height), (cur.x, cur.y));
             if last != Some(inside) {
                 last = Some(inside);
+                let _ = w.set_ignore_cursor_events(!inside);
                 let _ = app.emit_to(DOCK, "dc://vpsdock-pointer", inside);
             }
         }
@@ -380,6 +417,24 @@ fn watch_pointer(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_what_the_dock_draws_catches_the_cursor() {
+        // A 300x200 window at (1000, 100); the dock drawn 14 px in from its left, nothing else
+        let solid = solid_rects(1.0, &[[14.0, 10.0, 232.0, 170.0]]);
+        let at = |x: f64, y: f64| on_solid(&solid, (1000, 100), (300, 200), (x, y));
+        assert!(at(1014.0, 110.0) && at(1245.0, 279.0), "on the dock");
+        assert!(!at(1005.0, 150.0), "the shadow room on its left");
+        assert!(!at(1100.0, 285.0), "the shadow room below");
+        assert!(!at(990.0, 150.0), "off the window");
+        // Nothing said yet: the whole window, as before
+        assert!(on_solid(&[], (1000, 100), (300, 200), (1005.0, 150.0)));
+    }
+
+    #[test]
+    fn solid_boxes_scale_outwards() {
+        assert_eq!(solid_rects(1.5, &[[0.5, 1.0, 10.0, 4.0], [0.0, 0.0, 0.0, 9.0]]), vec![(0, 1, 16, 7)]);
+    }
 
     #[test]
     fn the_dock_keeps_to_the_right_edge_and_the_middle() {
