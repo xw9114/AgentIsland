@@ -5,17 +5,44 @@
 <title>AgentIsland VPS</title>
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="vpsdock.css">
+<link rel="stylesheet" href="vpsdock-layout.css">
 </head>
 <body>
-<section id="dock" aria-label="加星的 VPS">
-  <header id="dock-head">
-    <span class="dk-title">VPS</span>
-    <button id="refresh" class="dk-icon" data-act="refresh" title="刷新" aria-label="刷新">⟳</button>
-    <button id="pin" class="dk-icon" data-act="pin" aria-pressed="false" aria-label="固定展开">📌</button>
-    <button id="hide" class="dk-icon" data-act="hide" title="暂时隐藏（下次启动会再出现；要永久关闭请到 设置 → 账户 → VPS 与 AI）" aria-label="暂时隐藏">×</button>
-  </header>
-  <div id="rows"></div>
-</section>
+<!-- #wrap is what the window measures: the dock, its edge strip and the card it slides out.
+     body[data-side] says which screen side the dock keeps to; the card goes on the other. -->
+<main id="wrap">
+  <section id="dock" aria-label="VPS">
+    <header id="dock-head">
+      <span class="dk-title">VPS</span>
+      <button id="add" class="dk-icon" data-act="add" title="添加 VPS" aria-label="添加 VPS">+</button>
+      <button id="refresh" class="dk-icon" data-act="refresh" title="刷新" aria-label="刷新">⟳</button>
+      <button id="pin" class="dk-icon" data-act="pin" aria-pressed="false" aria-label="固定展开">📌</button>
+      <button id="hide" class="dk-icon" data-act="hide" title="暂时隐藏（托盘菜单「显示 VPS 浮窗」可以找回；要永久关闭请到 设置 → 账户 → VPS 与 AI）" aria-label="暂时隐藏">×</button>
+    </header>
+    <div id="rows"></div>
+    <!-- No VPS yet: the whole dock is this one button -->
+    <button id="add-first" class="dk-add-first" data-act="add" title="添加 VPS" aria-label="添加 VPS" hidden>+</button>
+  </section>
+  <!-- Tucked against a screen edge: one segment per VPS, coloured by its state -->
+  <div id="strip" aria-hidden="true" hidden></div>
+  <form id="card" class="dk-card" autocomplete="off" hidden>
+    <div class="dk-card-head">
+      <span id="card-title">添加 VPS</span>
+      <button type="button" id="card-close" class="dk-icon" data-act="card-close" aria-label="关闭">×</button>
+    </div>
+    <label class="dk-field" id="card-alias-row">名称<input name="alias" maxlength="40" placeholder="比如 my-vps" spellcheck="false"></label>
+    <label class="dk-field">IP / 主机名<input name="hostname" maxlength="253" placeholder="比如 192.0.2.10" spellcheck="false"></label>
+    <div class="dk-field-row">
+      <label class="dk-field">用户<input name="user" maxlength="32" value="root" spellcheck="false"></label>
+      <label class="dk-field dk-port">端口<input name="port" type="number" min="1" max="65535" value="22"></label>
+    </div>
+    <label class="dk-field" id="card-key-row">密钥<select name="key"><option value="">生成新密钥（添加后输一次密码装上）</option></select></label>
+    <p id="card-msg" class="dk-card-msg" role="status"></p>
+    <div class="dk-card-acts">
+      <button type="submit" id="card-save" class="dk-primary">添加</button>
+    </div>
+  </form>
+</main>
 <script src="vpsdock.js"></script>
 </body>
 </html>

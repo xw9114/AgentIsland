@@ -1,4 +1,4 @@
-/* The VPS dock: the starred VPSes on the screen's right edge (docs/agentisland/vps-agents.md 4.8).
+/* The VPS dock: the starred VPSes, on the screen's right edge until dragged elsewhere (docs/agentisland/vps-agents.md 4.8).
  * Folded it is a column of dots; under the cursor, or pinned, one card per VPS. Window size and
  * hover come from Rust (src/dc/vps_dock.rs): the page measures itself and asks for that size.
  * Pure helpers first (tested by test-agentisland-vpsdock.cjs), the page after.
@@ -83,7 +83,51 @@
     return rows.filter(r => r.starred && r.state !== 'down' && (r.lookedAt == null || now - r.lookedAt >= (every || LOOK_MS))).map(r => r.alias);
   }
 
-  const api = { dockRows, badge, factsText, lastText, dueLooks, ago, LOOK_MS };
+  /** Rows shown at once before the list scrolls; half of the next one peeks out below as the hint. */
+  const COMPACT_ROWS = 4;
+
+  /**
+   * Tucked into the edge strip: only a dock kept to a screen edge, and only while nothing holds it
+   * out (the cursor on it, the pin, the card, the menu, a drag) and there is a VPS to show.
+   */
+  function shouldTuck(s) {
+    return !!(s && s.edge && !s.open && !s.pinned && !s.card && !s.menu && !s.dragging && !s.empty);
+  }
+
+  /** The card's fields, checked and shaped for dc_vps_add / dc_vps_edit: {value} or {error}. */
+  function cardValue(mode, f) {
+    const alias = String(f.alias || '').trim();
+    const hostname = String(f.hostname || '').trim();
+    const user = String(f.user || '').trim() || 'root';
+    const port = Number(String(f.port == null ? '' : f.port).trim() || 22);
+    if (!alias) return { error: '填一个名称' };
+    if (!hostname) return { error: '填 IP 或主机名' };
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return { error: '端口：1–65535' };
+    if (mode === 'edit') return { value: { alias, hostname, user, port } };
+    return { value: { alias, hostname, user, port, existing_key: String(f.key || '').trim() || null } };
+  }
+
+  const ZH = [
+    [/^name: .*/, '名称只能用 1–40 个字母、数字、. _ -'],
+    [/^address: .*/, 'IP / 主机名不对：填主机名或 IP 地址'],
+    [/^user: .*/, '用户名不对：比如 root、ubuntu'],
+    [/^port: .*/, '端口：1–65535'],
+    [/^(.+) already exists; pick it as an existing key$/, '$1 已经存在，请在「密钥」里选它'],
+    [/^(.+) already exists$/, '$1 已经有了，换个名称'],
+    [/^(.+) shares its Host line with other names; edit the config by hand$/, '$1 和别的名字写在同一个 Host 行里，这里不能改，请手动编辑 config'],
+    [/^(.+) is not in the VPS folder$/, '$1 不在 VPS 文件夹的 config 里'],
+    [/^pick a key file inside the VPS folder$/, '请选 VPS 文件夹里的密钥'],
+    [/^ssh-keygen: (.*)$/, '生成密钥失败：$1'],
+    [/^backup: (.*)$/, '备份 config 失败，没有改动：$1'],
+  ];
+  /** The backend's add/edit errors in Chinese (others as they are). */
+  function zhVps(msg) {
+    const m = String(msg == null ? '' : msg);
+    for (const [re, to] of ZH) if (re.test(m)) return m.replace(re, to);
+    return m;
+  }
+
+  const api = { dockRows, badge, factsText, lastText, dueLooks, ago, LOOK_MS, COMPACT_ROWS, shouldTuck, cardValue, zhVps };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
   if (!window.__TAURI__) return;
 
@@ -95,23 +139,40 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const flag = { get(k) { try { return localStorage.getItem(k) === '1'; } catch (e) { return false; } }, set(k, v) { try { localStorage.setItem(k, v ? '1' : '0'); } catch (e) { /* storage off */ } } };
 
-  const ui = { starred: [], hosts: [], reach: {}, views: {}, chats: [], ended: {}, open: false, inside: false, pinned: flag.get('agentisland.dock.pinned'), menu: null };
+  const ui = {
+    starred: [], hosts: [], loaded: false, reach: {}, views: {}, chats: [], ended: {}, open: false, inside: false,
+    pinned: flag.get('agentisland.dock.pinned'), menu: null,
+    // Where Rust keeps it (dc_vpsdock_fit answers): not on an edge until it says so
+    place: { side: 'right', edge: false },
+    card: null, saving: false,
+  };
   const looking = new Set();
+  const CARD_DONE_MS = 2500; // a saved card says so this long, then slides back in
 
   function rows() { return dockRows(ui.starred, ui.hosts, ui.reach, ui.views, ui.chats, ui.ended, Date.now()); }
 
   function render() {
     const dock = $('#dock');
-    const open = ui.open || ui.pinned;
-    dock.classList.toggle('open', open); dock.classList.toggle('pinned', ui.pinned);
+    const empty = ui.loaded && !ui.hosts.length;
+    const all = rows();
+    const tuck = shouldTuck({ edge: ui.place.edge, open: ui.open, pinned: ui.pinned, card: !!ui.card, menu: !!ui.menu, dragging: dragged, empty });
+    // Tucked: only the strip, one segment per VPS, so their states show at a glance
+    dock.hidden = tuck;
+    const strip = $('#strip'); strip.hidden = !tuck; strip.textContent = '';
+    if (tuck) {
+      for (const r of all) { const s = el('i', 'dk-seg ' + r.state); s.title = r.alias; strip.appendChild(s); }
+      fit();
+      return;
+    }
+    const open = ui.open || ui.pinned || !!ui.card;
+    dock.classList.toggle('open', open); dock.classList.toggle('pinned', ui.pinned); dock.classList.toggle('empty', empty);
+    $('#add-first').hidden = !empty;
     $('#pin').setAttribute('aria-pressed', ui.pinned ? 'true' : 'false');
     $('#pin').title = ui.pinned ? '取消固定（移开鼠标后收起）' : '固定展开';
-    const list = $('#rows'); list.textContent = '';
-    // Many VPSes: the list scrolls rather than outgrowing the screen (the window cannot)
-    list.style.maxHeight = Math.max(120, screen.availHeight - 90) + 'px'; list.style.overflowY = 'auto';
+    const list = $('#rows'); list.textContent = ''; list.hidden = empty;
     $('#dock').dataset.mode = ui.starred.length ? 'starred' : 'all';
     const now = Date.now();
-    for (const r of rows()) {
+    for (const r of all) {
       const row = el('div', 'dk-row ' + r.state); row.dataset.alias = r.alias; row.tabIndex = 0; row.setAttribute('role', 'button');
       row.title = r.error ? r.error : `${r.alias}：点击打开它的 t3code 工作台，右键更多`;
       const dot = el('span', 'dk-dot ' + r.state);
@@ -139,21 +200,105 @@
       row.oncontextmenu = ev => { ev.preventDefault(); openMenu(ev.clientX, ev.clientY, r.alias); };
       list.appendChild(row);
     }
+    // Compact: COMPACT_ROWS at once and half of the next peeking out, the rest a scroll away (the
+    // window never outgrows the screen either)
+    const first = list.firstElementChild;
+    const cap = Math.max(120, screen.availHeight - 90);
+    if (first && list.children.length > COMPACT_ROWS) {
+      const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+      list.style.maxHeight = Math.min(cap, Math.round((first.offsetHeight + gap) * (COMPACT_ROWS + 0.5))) + 'px';
+    } else list.style.maxHeight = cap + 'px';
+    list.style.overflowY = 'auto';
     fit();
   }
 
-  // The window takes the page's size (Rust keeps it on the right edge)
+  // The window takes the page's size (Rust keeps it to its side); Rust answers with that side and
+  // whether it is a screen edge, which the layout and the tucking follow
   let fitFrame = 0;
   function fit() {
     cancelAnimationFrame(fitFrame);
     fitFrame = requestAnimationFrame(() => {
-      const box = $('#dock').getBoundingClientRect();
+      const box = $('#wrap').getBoundingClientRect();
       const menu = ui.menu ? ui.menu.getBoundingClientRect() : null;
       const w = Math.ceil(Math.max(box.right, menu ? menu.right : 0));
       const h = Math.ceil(Math.max(box.bottom, menu ? menu.bottom : 0));
-      invoke('dc_vpsdock_fit', { width: w, height: h }).catch(() => {});
+      invoke('dc_vpsdock_fit', { width: w, height: h }).then(p => {
+        if (!p) return;
+        const changed = p.side !== ui.place.side || p.edge !== ui.place.edge;
+        ui.place = p;
+        document.body.dataset.side = p.side;
+        document.body.dataset.edge = p.edge ? 'yes' : 'no';
+        if (changed) render();
+      }).catch(() => {});
     });
   }
+
+  // ----- the card: adding or editing a VPS, slid out beside the dock -----
+  function cardSay(cls, text) { const m = $('#card-msg'); m.className = 'dk-card-msg ' + (cls || ''); m.textContent = text || ''; }
+
+  async function openCard(mode, alias) {
+    closeMenu();
+    const f = $('#card'); const e = f.elements;
+    f.reset();
+    ui.card = { mode, alias: alias || null };
+    $('#card-title').textContent = mode === 'edit' ? `编辑 ${alias}` : '添加 VPS';
+    $('#card-save').textContent = mode === 'edit' ? '保存' : '添加';
+    // The name keys stars, t3 pairings and the console's records: it is not edited here
+    $('#card-alias-row').hidden = mode === 'edit';
+    $('#card-key-row').hidden = mode === 'edit';
+    if (mode === 'edit') {
+      const h = ui.hosts.find(x => x.alias === alias) || {};
+      e.hostname.value = h.hostname || ''; e.user.value = h.user || 'root'; e.port.value = h.port || 22;
+    } else {
+      const sel = e.key; sel.length = 1;
+      try { for (const k of (await invoke('dc_vps_folder')).keys || []) sel.add(new Option(`用已有的 ${k}`, k)); } catch (err) { /* only "new key" then */ }
+    }
+    cardSay('', '');
+    f.hidden = false; ui.open = true; render();
+    // Built not to take focus: typing needs it
+    invoke('dc_vpsdock_focus').catch(() => {}).finally(() => (mode === 'edit' ? e.hostname : e.alias).focus());
+  }
+
+  function closeCard() {
+    if (!ui.card) return;
+    ui.card = null; $('#card').hidden = true;
+    if (!ui.inside) ui.open = false;
+    render();
+  }
+
+  $('#card').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const c = ui.card;
+    if (!c || ui.saving) return;
+    const e = $('#card').elements;
+    const v = cardValue(c.mode, { alias: c.mode === 'edit' ? c.alias : e.alias.value, hostname: e.hostname.value, user: e.user.value, port: e.port.value, key: e.key.value });
+    if (v.error) { cardSay('bad', v.error); return; }
+    ui.saving = true; $('#card-save').disabled = true;
+    cardSay('run', c.mode === 'edit' ? '保存中…' : '添加中…');
+    try {
+      if (c.mode === 'edit') {
+        await invoke('dc_vps_edit', { value: v.value });
+        cardSay('ok', '已保存（改之前的 config 已备份）');
+      } else {
+        await invoke('dc_vps_add', { value: v.value });
+        if (v.value.existing_key) cardSay('ok', '已添加');
+        else {
+          // A new key: one password, typed in the terminal this opens, puts it on the VPS
+          cardSay('ok', '已添加。在弹出的终端里输一次密码，公钥就装好了');
+          invoke('dc_vps_install_key', { alias: v.value.alias }).catch(err => cardSay('bad', zhVps(err)));
+        }
+      }
+      checkReach();
+      setTimeout(() => { if (ui.card === c) closeCard(); }, CARD_DONE_MS);
+    } catch (err) {
+      cardSay('bad', zhVps(err));
+    }
+    ui.saving = false; $('#card-save').disabled = false;
+  });
+  $('#card-close').onclick = () => closeCard();
+
+  /** The tray's "添加 VPS…": taken once, whether it came before the page was there or after. */
+  function takeAdd() { invoke('dc_vpsdock_take_add').then(yes => { if (yes) openCard('add'); }).catch(() => {}); }
 
   /** The VPS's AI workbench: t3code's own app from it, in the t3 window (its side panel switches VPS). */
   function openWorkbench(alias) {
@@ -173,6 +318,7 @@
     item('打开 t3code 工作台', 't3', () => openWorkbench(alias));
     item('在控制台中打开（文件、状态）', 'console', () => openInConsole(alias));
     item('打开 ssh 终端', 'terminal', () => invoke('dc_vps_terminal', { alias }).catch(() => {}));
+    item('编辑（IP / 用户 / 端口）…', 'edit', () => openCard('edit', alias));
     item('立即刷新', 'look', () => look(alias, true));
     const starred = ui.starred.includes(alias);
     item(starred ? '取消加星' : '加星', starred ? 'unstar' : 'star', () => invoke('dc_vps_star_set', { alias, on: !starred }).catch(() => {}));
@@ -185,9 +331,40 @@
     // The menu kept it open; with the cursor already gone it folds now
     if (!ui.inside && ui.open) { ui.open = false; render(); } else fit();
   }
+  // ----- moving it -----
+  // A press that travels DRAG_PX is a drag, not a click: Rust moves the window after the cursor
+  // until the button is let go (src/dc/vps_dock.rs, dc_vpsdock_drag), and the click that ends it
+  // is swallowed. Buttons (star, pin, ×) never start one.
+  const DRAG_PX = 5;
+  let press = null;
+  let dragged = false;
+  $('#dock').addEventListener('pointerdown', ev => {
+    dragged = false;
+    press = ev.button === 0 && !ev.target.closest('button, input, select, textarea, label, .dk-menu, #card') ? { x: ev.screenX, y: ev.screenY } : null;
+    if (press) ev.preventDefault(); // no text selection starting under a drag; the click still comes
+  });
+  window.addEventListener('pointermove', ev => {
+    if (!press || dragged || Math.hypot(ev.screenX - press.x, ev.screenY - press.y) < DRAG_PX) return;
+    dragged = true;
+    closeMenu();
+    invoke('dc_vpsdock_drag').catch(() => {});
+  });
+  window.addEventListener('pointerup', () => {
+    // The click that ends a drag comes right after this and is swallowed while `dragged` holds;
+    // then it is over, and the dock may tuck again where it was let go
+    if (dragged) { invoke('dc_vpsdock_drag_end').catch(() => {}); setTimeout(() => { dragged = false; render(); }, 400); }
+    press = null;
+  });
+  window.addEventListener('click', ev => { if (dragged) { ev.stopPropagation(); ev.preventDefault(); dragged = false; } }, true);
+  $('#dock-head').addEventListener('dblclick', ev => {
+    if (ev.target.closest('button')) return;
+    invoke('dc_vpsdock_reset_place').catch(() => {});
+  });
+  $('#dock-head').title = '拖动可移到屏幕任意位置；双击回到右边缘';
+
   window.addEventListener('blur', closeMenu); // a click in another app reaches us only as this
   window.addEventListener('pointerdown', ev => { if (ui.menu && !ev.target.closest('.dk-menu')) closeMenu(); }, true);
-  window.addEventListener('keydown', ev => { if (ev.key === 'Escape') closeMenu(); });
+  window.addEventListener('keydown', ev => { if (ev.key !== 'Escape') return; if (ui.menu) closeMenu(); else closeCard(); });
 
   // ----- data -----
   async function loadStars() {
@@ -222,7 +399,7 @@
     ui.inside = !!ev.payload;
     if (ev.payload) { if (!ui.open) { ui.open = true; render(); } }
     // A short grace, so passing over the edge does not flap it
-    else leaveTimer = setTimeout(() => { if (ui.menu) return; ui.open = false; render(); }, 300);
+    else leaveTimer = setTimeout(() => { if (ui.menu || ui.card) return; ui.open = false; render(); }, 300);
   });
   listen('dc://vps-starred', async ev => { ui.starred = ev.payload || []; await loadStars(); render(); lookDue(); });
   listen('dc://chat', ev => {
@@ -234,9 +411,13 @@
   $('#pin').onclick = () => { ui.pinned = !ui.pinned; flag.set('agentisland.dock.pinned', ui.pinned); render(); };
   $('#refresh').onclick = () => { checkReach(); for (const a of ui.starred) look(a, true); };
   $('#hide').onclick = () => invoke('dc_vpsdock_hide').catch(() => {});
+  $('#add').onclick = () => openCard('add');
+  $('#add-first').onclick = () => openCard('add');
+  listen('dc://vpsdock-add', takeAdd);
 
   (async () => {
-    await loadStars(); await loadChats(); render();
+    await loadStars(); ui.loaded = true; await loadChats(); render();
+    takeAdd();
     checkReach(); lookDue();
     setInterval(checkReach, REACH_MS);
     setInterval(lookDue, 30 * 1000); // checks which looks are due; each VPS is looked at every LOOK_MS

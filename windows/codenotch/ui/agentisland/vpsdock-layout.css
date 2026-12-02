@@ -1,0 +1,90 @@
+/* [agentisland] VPS dock — functional layout only (Claude, agreed 2026-12-02): what the window's
+ * measuring, the side it keeps to, the edge strip and the add/edit card need in order to work.
+ * Colours, motion (the card's slide), spacing and polish belong in vpsdock.css (UI & QA), which
+ * may override anything here; loaded after it, so keep these selectors few and plain.
+ *
+ * Contract with vpsdock.js:
+ *   #wrap is what dc_vpsdock_fit measures: it must hug its content (no stretching).
+ *   body[data-side=right|left]  the screen side the dock keeps to; the card opens on the other.
+ *   body[data-edge=yes|no]      kept to a screen edge (then it tucks into #strip) or floating.
+ *   #strip > .dk-seg.{up,down,err,unknown}   tucked: 4 px wide, one segment per VPS.
+ *   #card.dk-card (form), .dk-field, .dk-field-row, .dk-card-msg.{run,ok,bad}, #add, #add-first.
+ */
+
+/* Elements the page hides must stay hidden whatever display a rule gives them */
+[hidden] { display: none !important; }
+
+#wrap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  align-items: flex-start;
+}
+/* Kept to the right side: the dock at the edge, the card towards the middle */
+body[data-side="right"] #wrap { flex-direction: row-reverse; }
+#wrap > #dock { position: static; }
+
+/* Kept to the left edge: the flush side is the left one */
+body[data-side="left"] #dock {
+  border-left: 0;
+  border-right: 1px solid var(--border-default);
+  border-radius: 0 12px 12px 0;
+}
+/* Floating away from any edge: a whole border */
+body[data-edge="no"] #dock {
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+}
+
+/* Tucked against the edge: 4 px wide, one segment per VPS */
+#strip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 4px;
+  padding: 2px 0;
+}
+#strip .dk-seg { display: block; width: 4px; height: 14px; border-radius: 2px; background: var(--ink-muted); }
+#strip .dk-seg.up { background: var(--status-ok); }
+#strip .dk-seg.err { background: var(--status-bad); }
+#strip .dk-seg.down { background: var(--border-strong); }
+
+/* No VPS yet: the dock is one + */
+#add-first { width: 32px; height: 32px; font-size: 18px; line-height: 1; cursor: pointer; }
+
+/* The add / edit card, beside the dock */
+.dk-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 248px;
+  margin: 0 6px;
+  padding: 10px 12px 12px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  user-select: text;
+}
+.dk-card-head { display: flex; align-items: center; justify-content: space-between; font-weight: 500; }
+.dk-field { display: flex; flex-direction: column; gap: 3px; color: var(--ink-secondary); }
+.dk-field input, .dk-field select {
+  font: inherit;
+  color: var(--ink-primary);
+  background: var(--surface-input);
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  padding: 5px 7px;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+.dk-field-row { display: flex; gap: 8px; }
+.dk-field-row .dk-field { flex: 1; }
+.dk-field-row .dk-port { flex: 0 0 72px; }
+.dk-card-msg { margin: 0; min-height: 1.4em; color: var(--ink-secondary); }
+.dk-card-msg.ok { color: var(--status-ok); }
+.dk-card-msg.bad { color: var(--status-bad); }
+.dk-card-acts { display: flex; justify-content: flex-end; }
+.dk-primary { font: inherit; padding: 5px 14px; border-radius: 6px; border: 0; background: var(--accent); color: var(--ink-on-accent); cursor: pointer; }
+.dk-primary:disabled { opacity: 0.6; cursor: default; }

@@ -144,6 +144,13 @@ pub async fn dc_vps_add(app: AppHandle, value: vps::NewVps) -> Result<vps::Added
     blocking(move || vps::add(&dir, value)).await
 }
 
+/// The dock's edit card: a VPS's address, user and port (config backed up first).
+#[tauri::command]
+pub async fn dc_vps_edit(app: AppHandle, value: vps::EditVps) -> Result<Option<String>, String> {
+    let dir = folder(&app);
+    blocking(move || vps::edit(&dir, value)).await
+}
+
 #[tauri::command]
 pub async fn dc_vps_probe(app: AppHandle, alias: String) -> Result<vps::Probe, String> {
     let dir = folder(&app);

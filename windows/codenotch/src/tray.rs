@@ -74,6 +74,10 @@ fn build_menu_from(app: &AppHandle, lang: &str, lines: &[(String, String, bool)]
     let settings = MenuItemBuilder::with_id("settings", tr(&lang, "settings")).build(app)?;
     // [agentisland] VPS files and agent chats
     let console = MenuItemBuilder::with_id("console", if lang.starts_with("zh") { "VPS 与 AI 控制台…" } else { "VPS & AI console…" }).build(app)?;
+    // [agentisland] The way back to the VPS dock (hidden with its ×, or off in Settings) and to adding a VPS without the console
+    let zh = lang.starts_with("zh");
+    let dock = MenuItemBuilder::with_id("vpsdock-show", if zh { "显示 VPS 浮窗" } else { "Show VPS dock" }).build(app)?;
+    let add_vps = MenuItemBuilder::with_id("vps-add", if zh { "添加 VPS…" } else { "Add VPS…" }).build(app)?;
     let quit = MenuItemBuilder::with_id("quit", tr(&lang, "quit_app")).build(app)?;
     let mut menu = MenuBuilder::new(app);
     for item in &items {
@@ -81,6 +85,8 @@ fn build_menu_from(app: &AppHandle, lang: &str, lines: &[(String, String, bool)]
     }
     menu.separator()
         .item(&refresh)
+        .item(&dock)
+        .item(&add_vps)
         .item(&console)
         .item(&settings)
         .separator()
@@ -170,6 +176,8 @@ fn handle(app: &AppHandle, id: &str) {
         "console" => {
             let _ = crate::dc::vps_commands::dc_open_console(app.clone());
         }
+        "vpsdock-show" => crate::dc::vps_dock::show(app, false),
+        "vps-add" => crate::dc::vps_dock::show(app, true),
         "quit" => app.exit(0),
         _ => {}
     }

@@ -77,3 +77,33 @@ test('small texts', () => {
   assert.equal(D.ago(NOW - 3 * 3600_000, NOW), '3 小时前');
   assert.equal(D.lastText({ last: null, agents: 0 }, NOW), '');
 });
+
+test('the dock tucks into its edge strip only when kept to an edge and nothing holds it out', () => {
+  const at = { edge: true };
+  assert.equal(D.shouldTuck(at), true);
+  for (const k of ['open', 'pinned', 'card', 'menu', 'dragging', 'empty']) {
+    assert.equal(D.shouldTuck({ ...at, [k]: true }), false, `${k} keeps it out`);
+  }
+  assert.equal(D.shouldTuck({ edge: false }), false, 'a floating dock folds to its dots instead');
+  assert.equal(D.shouldTuck(null), false);
+  assert.equal(D.COMPACT_ROWS, 4);
+});
+
+test('the add / edit card checks and shapes its fields', () => {
+  assert.deepEqual(D.cardValue('add', { alias: ' sg ', hostname: ' 192.0.2.7 ', user: '', port: '', key: '' }),
+    { value: { alias: 'sg', hostname: '192.0.2.7', user: 'root', port: 22, existing_key: null } }, 'root and 22 by default');
+  assert.deepEqual(D.cardValue('add', { alias: 'sg', hostname: 'h', user: 'ubuntu', port: '2222', key: 'id_ed25519' }).value.existing_key, 'id_ed25519');
+  assert.deepEqual(D.cardValue('edit', { alias: 'sg', hostname: 'h', user: 'u', port: 23, key: 'ignored' }),
+    { value: { alias: 'sg', hostname: 'h', user: 'u', port: 23 } }, 'an edit never sends a key');
+  assert.equal(D.cardValue('add', { alias: '', hostname: 'h' }).error, '填一个名称');
+  assert.equal(D.cardValue('add', { alias: 'a', hostname: ' ' }).error, '填 IP 或主机名');
+  for (const port of ['0', '70000', '2.5', 'x']) assert.equal(D.cardValue('add', { alias: 'a', hostname: 'h', port }).error, '端口：1–65535', port);
+});
+
+test('add / edit errors read in Chinese', () => {
+  assert.equal(D.zhVps('sg already exists'), 'sg 已经有了，换个名称');
+  assert.equal(D.zhVps('C:/k/sg_ed25519 already exists; pick it as an existing key'), 'C:/k/sg_ed25519 已经存在，请在「密钥」里选它');
+  assert.match(D.zhVps('sg shares its Host line with other names; edit the config by hand'), /同一个 Host 行/);
+  assert.match(D.zhVps('address: a host name or an IP address'), /IP \/ 主机名不对/);
+  assert.equal(D.zhVps('something else'), 'something else');
+});

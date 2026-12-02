@@ -146,8 +146,8 @@ pub struct Config {
     /// `load`), so nobody's notch starts folding on an update.
     #[serde(default = "yes")]
     pub notch_on_hover: bool,
-    /// false = the tray icon is hidden. Refused while the notch is also hidden, because that would
-    /// leave the app running with no way to reach it.
+    /// [agentisland] Always true (forced on load and by set_ui_flags): the tray icon is the way back
+    /// to everything. Kept as a field so upstream's settings page still reads it.
     #[serde(default = "yes")]
     pub tray_visible: bool,
     /// Show a temporary card when any provider (Claude, Codex, Cursor, …) renews a used quota window.
@@ -212,6 +212,9 @@ pub struct Config {
     /// The VPS dock on the right edge of the screen, shown while any VPS is starred.
     #[serde(default = "yes")]
     pub vps_dock: bool,
+    /// Where the user dragged the VPS dock; None: the right edge of the primary screen, centred.
+    #[serde(default)]
+    pub vps_dock_anchor: Option<crate::dc::vps_dock::DockAnchor>,
 }
 
 fn default_taskbar_mode() -> String { "off".into() }
@@ -481,6 +484,7 @@ impl Default for Config {
             vps_github_proxy: Vec::new(),
             vps_starred: Vec::new(),
             vps_dock: true,
+            vps_dock_anchor: None,
         }
     }
 }
@@ -554,10 +558,9 @@ pub fn load() -> Config {
     // [agentisland] a hand-edited timeout or colour must not break the approval hook or the pill
     crate::dc::settings::sanitize(&mut cfg);
 
-    // Both hidden would leave the app unreachable: no pill, no tray icon, no way to open settings.
-    if !cfg.notch_visible && !cfg.tray_visible {
-        cfg.tray_visible = true;
-    }
+    // [agentisland] The tray icon is always there: it is the way back to everything (the VPS dock
+    // hidden with its ×, settings, quit) whatever else is hidden.
+    cfg.tray_visible = true;
 
     // The old slider's 40–100 %, or a hand-edited file, lands on one of the three sizes
     cfg.scale = snap_scale(cfg.scale);
@@ -700,7 +703,7 @@ pub fn save_checked(cfg: &Config) -> Result<(), String> {
 /// config.json again while it runs (usage, hooks, harnesses) as the hook does, so a read that
 /// landed in between found an empty file and ran on the defaults (seen in run.log). A rename over
 /// the old file is atomic on Windows and Unix; when it fails, the plain write.
-fn replace_file(path: &std::path::Path, txt: &str) -> std::io::Result<()> {
+pub(crate) fn replace_file(path: &std::path::Path, txt: &str) -> std::io::Result<()> {
     static SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("config.json");
     let tmp = path.with_file_name(format!("{name}.{}-{}.tmp", std::process::id(), SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));

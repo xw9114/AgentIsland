@@ -131,9 +131,97 @@ pub fn install_command(public_key: &str) -> String {
     format!("mkdir -p ~/.ssh && chmod 700 ~/.ssh && {{ grep -qxF '{key}' ~/.ssh/authorized_keys 2>/dev/null || echo '{key}' >> ~/.ssh/authorized_keys; }} && chmod 600 ~/.ssh/authorized_keys")
 }
 
+/// `text` (a whole `config`) with `alias`'s HostName, User and Port set to these. Everything else
+/// stays as it was: the block's other lines (IdentityFile, RemoteForward …), comments, other
+/// blocks and each line's own ending (a file edited on Windows may mix CRLF and LF). Only a `Host`
+/// line naming this one host is edited; a line naming several is shared by all of them, and
+/// changing it here would change the others too. A missing key goes right under the `Host` line
+/// (Port only when it is not 22, ssh's default).
+pub fn edit_block(text: &str, alias: &str, hostname: &str, user: &str, port: u16) -> Result<String, String> {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let key_of = |l: &str| split_line(l).map(|(k, _)| k);
+    let mut start = None;
+    for (i, raw) in lines.iter().enumerate() {
+        if let Some((k, v)) = split_line(raw) {
+            let names: Vec<&str> = v.split_whitespace().collect();
+            if k == "host" && names.contains(&alias) {
+                if names.len() != 1 {
+                    return Err(format!("{alias} shares its Host line with other names; edit the config by hand"));
+                }
+                start = Some(i);
+                break;
+            }
+        }
+    }
+    let start = start.ok_or_else(|| format!("{alias} is not in the VPS folder"))?;
+    let end = (start + 1..lines.len()).find(|&i| matches!(key_of(lines[i]).as_deref(), Some("host" | "match"))).unwrap_or(lines.len());
+    let ending = |l: &str| if l.ends_with("\r\n") { "\r\n" } else if l.ends_with('\n') { "\n" } else { "" };
+    let lead = |l: &str| l[..l.len() - l.trim_start().len()].to_string();
+    let nl = match ending(lines[start]) {
+        "" => "\n",
+        e => e,
+    };
+    let indent = (start + 1..end).find(|&i| key_of(lines[i]).is_some()).map(|i| lead(lines[i])).unwrap_or_else(|| "  ".into());
+
+    let want = [("hostname", "HostName", hostname.to_string()), ("user", "User", user.to_string()), ("port", "Port", port.to_string())];
+    let mut out: Vec<String> = lines.iter().map(|s| s.to_string()).collect();
+    let mut done = [false; 3];
+    for i in start + 1..end {
+        let Some(k) = key_of(lines[i]) else { continue };
+        // The first of each wins, as in ssh: later repeats are left alone
+        if let Some(j) = want.iter().position(|w| w.0 == k).filter(|&j| !done[j]) {
+            out[i] = format!("{}{} {}{}", lead(lines[i]), want[j].1, want[j].2, ending(lines[i]));
+            done[j] = true;
+        }
+    }
+    let missing: String = want
+        .iter()
+        .zip(done)
+        .filter(|((k, _, _), d)| !d && !(*k == "port" && port == 22))
+        .map(|((_, name, v), _)| format!("{indent}{name} {v}{nl}"))
+        .collect();
+    if !missing.is_empty() {
+        if ending(lines[start]).is_empty() {
+            out[start].push_str(nl); // the Host line was the file's last, with no newline
+        }
+        out.insert(start + 1, missing);
+    }
+    Ok(out.concat())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editing_a_host_changes_only_its_address_user_and_port() {
+        let text = "Host a\n  HostName 192.0.2.1\n  User root\n  Port 22\n  IdentityFile k\n  RemoteForward 127.0.0.1:8000 127.0.0.1:8000\n\nHost b\n  HostName 192.0.2.2\n";
+        let out = edit_block(text, "a", "198.51.100.7", "ubuntu", 2222).unwrap();
+        assert_eq!(out, "Host a\n  HostName 198.51.100.7\n  User ubuntu\n  Port 2222\n  IdentityFile k\n  RemoteForward 127.0.0.1:8000 127.0.0.1:8000\n\nHost b\n  HostName 192.0.2.2\n");
+    }
+
+    #[test]
+    fn editing_keeps_each_lines_own_ending_and_comments() {
+        let text = "# mine\r\nHost a\r\n    hostname=192.0.2.1\r\n    # User old\r\n    User root\n";
+        let out = edit_block(text, "a", "192.0.2.9", "dev", 22).unwrap();
+        assert_eq!(out, "# mine\r\nHost a\r\n    HostName 192.0.2.9\r\n    # User old\r\n    User dev\n");
+    }
+
+    #[test]
+    fn editing_adds_what_the_block_lacks_under_its_host_line() {
+        let out = edit_block("Host a\n  IdentityFile k\nHost b\n", "a", "192.0.2.3", "root", 23).unwrap();
+        assert_eq!(out, "Host a\n  HostName 192.0.2.3\n  User root\n  Port 23\n  IdentityFile k\nHost b\n");
+        // Port 22 is ssh's default: not written when it was not there; a last line without newline
+        assert_eq!(edit_block("Host a", "a", "192.0.2.3", "root", 22).unwrap(), "Host a\n  HostName 192.0.2.3\n  User root\n");
+    }
+
+    #[test]
+    fn editing_refuses_a_shared_or_missing_host() {
+        assert!(edit_block("Host a a-alt\n  HostName x\n", "a", "y", "root", 22).unwrap_err().contains("shares"));
+        assert!(edit_block("Host b\n  HostName x\n", "a", "y", "root", 22).unwrap_err().contains("not in"));
+        // A Match block ends the host's block: its User is not the host's
+        assert_eq!(edit_block("Host a\nMatch all\n  User x\n", "a", "h", "root", 22).unwrap(), "Host a\n  HostName h\n  User root\nMatch all\n  User x\n");
+    }
 
     const SAMPLE: &str = r#"
 # personal

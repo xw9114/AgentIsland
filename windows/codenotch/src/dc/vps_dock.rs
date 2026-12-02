@@ -1,4 +1,5 @@
-//! The VPS dock: a small always-on-top window on the right edge of the screen showing the starred
+//! The VPS dock: a small always-on-top window (on the right edge of the screen until the user drags
+//! it elsewhere, which is remembered: `DockAnchor`) showing the starred
 //! VPSes, or every VPS while none is starred (docs/agentisland/vps-agents.md 4.8). It is there from
 //! the start: no star or setting is needed to see it. Folded it is a column of dots; under the cursor, or
 //! pinned, it opens to one card per VPS. The page measures what it shows and asks for exactly that
@@ -7,31 +8,116 @@
 //! focus (see main.rs, start_pointer_watchdog).
 
 use crate::AppState;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize};
+use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
 pub const DOCK: &str = "agentisland-vpsdock";
 const POLL_MS: u64 = 80;
 /// Logical size before the page has measured itself (one dot).
 const FIRST_SIZE: (f64, f64) = (30.0, 44.0);
+/// Released this close to a screen edge (logical px), the dock sticks to that edge.
+const SNAP: f64 = 24.0;
+/// How often a drag moves the window after the cursor.
+const DRAG_MS: u64 = 12;
+/// A drag whose end was never heard (no button state to read off Windows) stops by itself.
+const DRAG_MAX: Duration = Duration::from_secs(120);
 
 /// A rectangle in physical pixels: x, y, width, height.
 pub type Rect = (i32, i32, u32, u32);
 
-/// Where the dock goes for a logical `size`: flush with the right edge of the work area (the
-/// screen minus the taskbar), centred vertically, never taller than the work area.
-pub fn dock_rect(work: Rect, scale: f64, size: (f64, f64)) -> Rect {
-    let (wx, wy, ww, wh) = work;
-    let w = ((size.0.max(1.0) * scale).round() as u32).min(ww);
-    let h = ((size.1.max(1.0) * scale).round() as u32).min(wh);
-    let x = wx + (ww - w) as i32;
-    let y = wy + ((wh - h) / 2) as i32;
-    (x, y, w, h)
+/// Where the user put the dock (physical px, virtual-screen coordinates): the edge it keeps as it
+/// opens and folds — `right`: its right edge stays at `x` and it opens leftwards, else its left
+/// edge stays there and it opens rightwards — and its vertical centre `cy`. None: the right edge
+/// of the primary screen, centred.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DockAnchor {
+    pub right: bool,
+    pub x: i32,
+    pub cy: i32,
 }
 
-fn work_area(app: &AppHandle) -> Option<(Rect, f64)> {
+/// Where the dock goes for a logical `size` when it was never moved: flush with the right edge of
+/// the work area (the screen minus the taskbar), centred vertically, never taller than the work area.
+#[cfg(test)]
+pub fn dock_rect(work: Rect, scale: f64, size: (f64, f64)) -> Rect {
+    anchored_rect(work, physical(scale, size), None)
+}
+
+fn physical(scale: f64, size: (f64, f64)) -> (u32, u32) {
+    ((size.0.max(1.0) * scale).round() as u32, (size.1.max(1.0) * scale).round() as u32)
+}
+
+/// Where a dock of physical `size` goes for `anchor`, kept inside the work area.
+pub fn anchored_rect(work: Rect, size: (u32, u32), anchor: Option<DockAnchor>) -> Rect {
+    let (wx, wy, ww, wh) = work;
+    let w = size.0.clamp(1, ww.max(1));
+    let h = size.1.clamp(1, wh.max(1));
+    let (x, y) = match anchor {
+        None => (wx + (ww - w) as i32, wy + ((wh - h) / 2) as i32),
+        Some(a) => (if a.right { a.x - w as i32 } else { a.x }, a.cy - (h / 2) as i32),
+    };
+    (x.clamp(wx, wx + (ww - w) as i32), y.clamp(wy, wy + (wh - h) as i32), w, h)
+}
+
+/// The anchor of a dock let go at `rect` on a screen with work area `work`: it keeps to the side
+/// of the screen it is on, so it opens towards the middle, and sticks to that edge within `snap` px.
+pub fn anchor_at(work: Rect, rect: Rect, snap: i32) -> DockAnchor {
+    let (wx, _, ww, _) = work;
+    let (x, y, w, h) = rect;
+    let (left, right) = (x, x + w as i32);
+    let cy = y + (h / 2) as i32;
+    if x + (w / 2) as i32 >= wx + (ww / 2) as i32 {
+        let edge = wx + ww as i32;
+        DockAnchor { right: true, x: if edge - right <= snap { edge } else { right.min(edge) }, cy }
+    } else {
+        DockAnchor { right: false, x: if left - wx <= snap { wx } else { left.max(wx) }, cy }
+    }
+}
+
+fn primary_work_area(app: &AppHandle) -> Option<(Rect, f64)> {
     let m = app.primary_monitor().ok().flatten()?;
     let a = m.work_area();
     Some(((a.position.x, a.position.y, a.size.width, a.size.height), m.scale_factor()))
+}
+
+/// The work area of the screen holding the physical point, else the primary one (that screen was
+/// unplugged since the dock was put there).
+fn work_area_at(app: &AppHandle, point: Option<(i32, i32)>) -> Option<(Rect, f64)> {
+    if let Some((px, py)) = point {
+        for m in app.available_monitors().unwrap_or_default() {
+            let (p, s) = (m.position(), m.size());
+            if px >= p.x && py >= p.y && px < p.x + s.width as i32 && py < p.y + s.height as i32 {
+                let a = m.work_area();
+                return Some(((a.position.x, a.position.y, a.size.width, a.size.height), m.scale_factor()));
+            }
+        }
+    }
+    primary_work_area(app)
+}
+
+fn saved_anchor(app: &AppHandle) -> Option<DockAnchor> {
+    app.state::<AppState>().cfg.lock().unwrap().vps_dock_anchor
+}
+
+fn save_anchor(app: &AppHandle, anchor: Option<DockAnchor>) -> Result<(), String> {
+    let st = app.state::<AppState>();
+    let mut cfg = st.cfg.lock().unwrap();
+    cfg.vps_dock_anchor = anchor;
+    crate::config::save_checked(&cfg)
+}
+
+/// Puts the dock where its anchor says, at physical `size`.
+fn place(app: &AppHandle, win: &WebviewWindow, size: (u32, u32)) -> Result<(), String> {
+    let anchor = saved_anchor(app);
+    let point = anchor.map(|a| (if a.right { a.x - 1 } else { a.x }, a.cy));
+    let (work, _) = work_area_at(app, point).ok_or("no screen")?;
+    let (x, y, w, h) = anchored_rect(work, size, anchor);
+    // Size before position when growing leftwards would briefly overhang the edge; the other way
+    // round it would briefly cover the screen's middle. Position first reads better.
+    win.set_position(PhysicalPosition::new(x, y)).map_err(|e| e.to_string())?;
+    win.set_size(PhysicalSize::new(w, h)).map_err(|e| e.to_string())
 }
 
 /// Hidden by the dock's own × until the app starts again; only Settings turns it off for good.
@@ -87,29 +173,156 @@ fn open_now(app: &AppHandle) -> Result<(), String> {
         .visible(false)
         .build()
         .map_err(|e| e.to_string())?;
-    if let Some((work, scale)) = work_area(app) {
-        let (x, y, pw, ph) = dock_rect(work, scale, FIRST_SIZE);
-        let _ = win.set_position(PhysicalPosition::new(x, y));
-        let _ = win.set_size(PhysicalSize::new(pw, ph));
-    }
+    let _ = place(app, &win, physical(win.scale_factor().unwrap_or(1.0), FIRST_SIZE));
     watch_pointer(app.clone());
     Ok(())
 }
 
-/// The page's measured size (logical px): the window takes it, keeps to the right edge, and shows.
+/// What the page lays itself out by: the side it keeps to (it opens, and slides its cards out,
+/// towards the other one) and whether that side is a screen edge (then it tucks into a strip).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct DockPlace {
+    pub side: &'static str,
+    pub edge: bool,
+}
+
+/// The place for `anchor` on a screen with work area `work`. Never moved: the right edge.
+pub fn place_of(work: Rect, anchor: Option<DockAnchor>) -> DockPlace {
+    let (wx, _, ww, _) = work;
+    match anchor {
+        None => DockPlace { side: "right", edge: true },
+        Some(a) if a.right => DockPlace { side: "right", edge: a.x >= wx + ww as i32 },
+        Some(a) => DockPlace { side: "left", edge: a.x <= wx },
+    }
+}
+
+/// The page's measured size (logical px): the window takes it, keeps to its anchor, and shows.
 #[tauri::command]
-pub fn dc_vpsdock_fit(app: AppHandle, width: f64, height: f64) -> Result<(), String> {
+pub fn dc_vpsdock_fit(app: AppHandle, width: f64, height: f64) -> Result<DockPlace, String> {
     let win = app.get_webview_window(DOCK).ok_or("the VPS dock is closed")?;
-    let (work, scale) = work_area(&app).ok_or("no screen")?;
-    let (x, y, w, h) = dock_rect(work, scale, (width, height));
-    // Size before position when growing leftwards would briefly overhang the edge; the other way
-    // round it would briefly cover the screen's middle. Position first reads better.
-    win.set_position(PhysicalPosition::new(x, y)).map_err(|e| e.to_string())?;
-    win.set_size(PhysicalSize::new(w, h)).map_err(|e| e.to_string())?;
+    let size = physical(win.scale_factor().unwrap_or(1.0), (width, height));
+    let anchor = saved_anchor(&app);
+    let point = anchor.map(|a| (if a.right { a.x - 1 } else { a.x }, a.cy));
+    let (work, _) = work_area_at(&app, point).ok_or("no screen")?;
+    if DRAGGING.load(Ordering::SeqCst) {
+        // In the hand: it opens or folds where it is, and finds its anchor when let go
+        win.set_size(PhysicalSize::new(size.0, size.1)).map_err(|e| e.to_string())?;
+        return Ok(DockPlace { edge: false, ..place_of(work, anchor) });
+    }
+    place(&app, &win, size)?;
     if !win.is_visible().unwrap_or(true) {
         let _ = win.show();
     }
+    Ok(place_of(work, anchor))
+}
+
+/// "Add a VPS" asked for (tray) before the page could hear it: taken once by the page as it starts.
+static ADD_PENDING: AtomicBool = AtomicBool::new(false);
+
+/// The tray's way back: the dock shown again (after its ×, or switched off in Settings), and with
+/// `add` its add-a-VPS card open.
+pub fn show(app: &AppHandle, add: bool) {
+    if add {
+        ADD_PENDING.store(true, Ordering::SeqCst);
+    }
+    let on = app.state::<AppState>().cfg.lock().unwrap().vps_dock;
+    if on {
+        HIDDEN.store(false, Ordering::SeqCst);
+        sync(app);
+    } else if let Err(e) = set_enabled(app, true) {
+        crate::applog(&format!("vps dock: {e}"));
+    }
+    if let Some(w) = app.get_webview_window(DOCK) {
+        if add {
+            let _ = w.set_focus();
+            let _ = app.emit_to(DOCK, "dc://vpsdock-add", ());
+        }
+    }
+}
+
+/// The page, starting: whether the tray asked for the add card before it was there.
+#[tauri::command]
+pub fn dc_vpsdock_take_add() -> bool {
+    ADD_PENDING.swap(false, Ordering::SeqCst)
+}
+
+/// A card with fields opened: the dock is built not to take focus, and typing needs it.
+#[tauri::command]
+pub fn dc_vpsdock_focus(app: AppHandle) -> Result<(), String> {
+    app.get_webview_window(DOCK).ok_or("the VPS dock is closed")?.set_focus().map_err(|e| e.to_string())
+}
+
+static DRAGGING: AtomicBool = AtomicBool::new(false);
+static DRAG_END: AtomicBool = AtomicBool::new(false);
+
+/// The page saw a press move (not a click): the window follows the cursor until the button is
+/// let go, then keeps to the side of the screen it is on (an edge within SNAP), remembered.
+#[tauri::command]
+pub fn dc_vpsdock_drag(app: AppHandle) -> Result<(), String> {
+    let win = app.get_webview_window(DOCK).ok_or("the VPS dock is closed")?;
+    if DRAGGING.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    DRAG_END.store(false, Ordering::SeqCst);
+    let (Ok(cur), Ok(pos)) = (app.cursor_position(), win.outer_position()) else {
+        DRAGGING.store(false, Ordering::SeqCst);
+        return Err("cannot read the cursor".into());
+    };
+    std::thread::spawn(move || {
+        let started = Instant::now();
+        loop {
+            std::thread::sleep(Duration::from_millis(DRAG_MS));
+            if DRAG_END.load(Ordering::SeqCst) || !primary_button_down() || started.elapsed() > DRAG_MAX {
+                break;
+            }
+            if let Ok(c) = app.cursor_position() {
+                let _ = win.set_position(PhysicalPosition::new(pos.x + (c.x - cur.x).round() as i32, pos.y + (c.y - cur.y).round() as i32));
+            }
+        }
+        if let Err(e) = settle(&app, &win) {
+            crate::applog(&format!("vps dock: {e}"));
+        }
+        DRAGGING.store(false, Ordering::SeqCst);
+    });
     Ok(())
+}
+
+/// The page heard the button go up (the only end a drag has off Windows).
+#[tauri::command]
+pub fn dc_vpsdock_drag_end() {
+    DRAG_END.store(true, Ordering::SeqCst);
+}
+
+/// Back to where it starts: the right edge of the primary screen, centred.
+#[tauri::command]
+pub fn dc_vpsdock_reset_place(app: AppHandle) -> Result<(), String> {
+    save_anchor(&app, None)?;
+    let win = app.get_webview_window(DOCK).ok_or("the VPS dock is closed")?;
+    let s = win.outer_size().map_err(|e| e.to_string())?;
+    place(&app, &win, (s.width, s.height))
+}
+
+/// Let go: the anchor from where it is, saved, and the window on it (an edge within SNAP).
+fn settle(app: &AppHandle, win: &WebviewWindow) -> Result<(), String> {
+    let (p, s) = (win.outer_position().map_err(|e| e.to_string())?, win.outer_size().map_err(|e| e.to_string())?);
+    let rect = (p.x, p.y, s.width, s.height);
+    let centre = (p.x + (s.width / 2) as i32, p.y + (s.height / 2) as i32);
+    let (work, scale) = work_area_at(app, Some(centre)).ok_or("no screen")?;
+    save_anchor(app, Some(anchor_at(work, rect, (SNAP * scale).round() as i32)))?;
+    place(app, win, (s.width, s.height))
+}
+
+#[cfg(windows)]
+fn primary_button_down() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
+    // GetAsyncKeyState reads the physical buttons: swapped, the primary one is the right
+    let vk = if unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0 { VK_RBUTTON } else { VK_LBUTTON };
+    unsafe { (GetAsyncKeyState(vk.0 as i32) as u16 & 0x8000) != 0 }
+}
+#[cfg(not(windows))]
+fn primary_button_down() -> bool {
+    true // the page's dc_vpsdock_drag_end ends it
 }
 
 /// The dock's own × : out of the way until the app starts again (Settings turns it off for good).
@@ -183,5 +396,51 @@ mod tests {
     fn the_dock_never_outgrows_the_screen() {
         assert_eq!(dock_rect((0, 0, 1280, 680), 1.0, (280.0, 5000.0)), (1000, 0, 280, 680));
         assert_eq!(dock_rect((0, 0, 1280, 680), 1.0, (0.0, 0.0)), (1279, 339, 1, 1), "a page that measured nothing still gets a pixel");
+    }
+
+    const WORK: Rect = (0, 0, 1920, 1040);
+
+    #[test]
+    fn a_moved_dock_keeps_its_edge_as_it_opens() {
+        // Right half: its right edge stays, it opens leftwards
+        let a = Some(DockAnchor { right: true, x: 1500, cy: 300 });
+        assert_eq!(anchored_rect(WORK, (45, 150), a), (1455, 225, 45, 150));
+        assert_eq!(anchored_rect(WORK, (420, 150), a), (1080, 225, 420, 150));
+        // Left half: its left edge stays, it opens rightwards
+        let a = Some(DockAnchor { right: false, x: 0, cy: 520 });
+        assert_eq!(anchored_rect(WORK, (420, 300), a), (0, 370, 420, 300));
+    }
+
+    #[test]
+    fn a_moved_dock_stays_on_the_screen() {
+        // Near the bottom and opened taller than the room below: pushed up, not over the taskbar
+        let a = Some(DockAnchor { right: true, x: 1920, cy: 1000 });
+        assert_eq!(anchored_rect(WORK, (420, 300), a), (1500, 740, 420, 300));
+        // An anchor from a bigger screen than this one now (resolution changed)
+        let a = Some(DockAnchor { right: false, x: 3000, cy: -50 });
+        assert_eq!(anchored_rect(WORK, (45, 150), a), (1875, 0, 45, 150));
+    }
+
+    #[test]
+    fn only_a_dock_on_a_screen_edge_tucks_away() {
+        assert_eq!(place_of(WORK, None), DockPlace { side: "right", edge: true });
+        assert_eq!(place_of(WORK, Some(DockAnchor { right: true, x: 1920, cy: 400 })), DockPlace { side: "right", edge: true });
+        assert_eq!(place_of(WORK, Some(DockAnchor { right: true, x: 1445, cy: 400 })), DockPlace { side: "right", edge: false });
+        assert_eq!(place_of(WORK, Some(DockAnchor { right: false, x: 0, cy: 400 })), DockPlace { side: "left", edge: true });
+        assert_eq!(place_of(WORK, Some(DockAnchor { right: false, x: 300, cy: 400 })), DockPlace { side: "left", edge: false });
+    }
+
+    #[test]
+    fn letting_go_picks_the_side_and_sticks_to_a_near_edge() {
+        // Right half, 10 px short of the edge: sticks to it
+        assert_eq!(anchor_at(WORK, (1865, 400, 45, 150), 36), DockAnchor { right: true, x: 1920, cy: 475 });
+        // Right half, well inside: stays where it was let go
+        assert_eq!(anchor_at(WORK, (1400, 100, 45, 150), 36), DockAnchor { right: true, x: 1445, cy: 175 });
+        // Left half: anchored by its left edge, stuck to the left edge when near it
+        assert_eq!(anchor_at(WORK, (20, 600, 45, 150), 36), DockAnchor { right: false, x: 0, cy: 675 });
+        assert_eq!(anchor_at(WORK, (300, 600, 45, 150), 36), DockAnchor { right: false, x: 300, cy: 675 });
+        // Dragged partly off the screen: back on it
+        assert_eq!(anchor_at(WORK, (1900, 400, 45, 150), 36).x, 1920);
+        assert_eq!(anchor_at((-1920, 0, 1920, 1040), (-1950, 400, 45, 150), 36), DockAnchor { right: false, x: -1920, cy: 475 });
     }
 }

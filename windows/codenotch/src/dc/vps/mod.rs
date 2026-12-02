@@ -181,14 +181,7 @@ pub fn add(dir: &Path, v: NewVps) -> Result<Added, String> {
     };
     let public_key = std::fs::read_to_string(pub_path(&key)).map(|s| s.trim().to_string()).unwrap_or_default();
     let cfg = config_file(dir);
-    let backup = if cfg.exists() {
-        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        let b = dir.join(format!("config.{}-bak-{ts}", agentisland_brand::PROCESS_STEM));
-        std::fs::copy(&cfg, &b).map_err(|e| format!("backup: {e}"))?;
-        Some(b.to_string_lossy().into_owned())
-    } else {
-        None
-    };
+    let backup = backup_config(dir)?;
     let block = sshconfig::render_block(&sshconfig::NewHost {
         alias: v.alias.clone(),
         hostname: v.hostname,
@@ -201,6 +194,48 @@ pub fn add(dir: &Path, v: NewVps) -> Result<Added, String> {
     f.write_all(block.as_bytes()).map_err(|e| e.to_string())?;
     let install_command = if public_key.is_empty() { String::new() } else { sshconfig::install_command(&public_key) };
     Ok(Added { alias: v.alias, public_key, install_command, backup })
+}
+
+/// A copy of `config` beside it (`config.<app>-bak-<unix time>`) before this app changes it.
+fn backup_config(dir: &Path) -> Result<Option<String>, String> {
+    let cfg = config_file(dir);
+    if !cfg.exists() {
+        return Ok(None);
+    }
+    let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let b = dir.join(format!("config.{}-bak-{ts}", agentisland_brand::PROCESS_STEM));
+    std::fs::copy(&cfg, &b).map_err(|e| format!("backup: {e}"))?;
+    Ok(Some(b.to_string_lossy().into_owned()))
+}
+
+/// A VPS edited from the dock: its address, user and port (the name stays: it keys stars, t3
+/// pairings and the console's records).
+#[derive(Debug, Clone, Deserialize)]
+pub struct EditVps {
+    pub alias: String,
+    pub hostname: String,
+    pub user: String,
+    #[serde(default = "default_port")]
+    pub port: u16,
+}
+
+/// Rewrites `alias`'s HostName, User and Port in `config` (backed up first; the rest of the file
+/// stays byte for byte). Returns the backup's path.
+pub fn edit(dir: &Path, v: EditVps) -> Result<Option<String>, String> {
+    sshconfig::validate_hostname(&v.hostname)?;
+    sshconfig::validate_user(&v.user)?;
+    if v.port == 0 {
+        return Err("port: 1–65535".into());
+    }
+    let cfg = config_file(dir);
+    let text = std::fs::read_to_string(&cfg).map_err(|e| format!("{}: {e}", cfg.display()))?;
+    let edited = sshconfig::edit_block(&text, &v.alias, &v.hostname, &v.user, v.port)?;
+    if edited == text {
+        return Ok(None);
+    }
+    let backup = backup_config(dir)?;
+    crate::config::replace_file(&cfg, &edited).map_err(|e| format!("{}: {e}", cfg.display()))?;
+    Ok(backup)
 }
 
 fn pub_path(key: &Path) -> PathBuf {

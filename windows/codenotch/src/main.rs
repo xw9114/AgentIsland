@@ -1717,8 +1717,8 @@ fn get_ui_flags(app: AppHandle) -> UiFlags {
     ui_flags(&c)
 }
 
-/// Hiding both would leave the app running with nothing to click, so the tray icon is kept
-/// whenever the notch is off. The answer says what was actually stored, so the settings window can
+/// [agentisland] The tray icon is kept whatever is asked (it is the way back to the VPS dock and
+/// everything else); upstream kept it only while the notch was off. The answer says what was actually stored, so the settings window can
 /// show the corrected state rather than a lie. Show on hover is not "off": the pill stays on screen.
 #[tauri::command]
 fn set_ui_flags(app: AppHandle, notch_visible: bool, tray_visible: bool, notch_on_hover: Option<bool>) -> UiFlags {
@@ -1729,7 +1729,9 @@ fn set_ui_flags(app: AppHandle, notch_visible: bool, tray_visible: bool, notch_o
         if let Some(on_hover) = notch_on_hover {
             c.notch_on_hover = on_hover;
         }
-        c.tray_visible = if notch_visible { tray_visible } else { true };
+        // [agentisland] the tray icon stays whatever is asked: it is the way back to everything
+        let _ = tray_visible;
+        c.tray_visible = true;
         config::save(&c);
         ui_flags(&c)
     };
@@ -2420,6 +2422,7 @@ fn main() {
             dc::vps_commands::dc_vps_open_folder,
             dc::vps_commands::dc_vps_list,
             dc::vps_commands::dc_vps_add,
+            dc::vps_commands::dc_vps_edit,
             dc::vps_commands::dc_vps_probe,
             dc::vps_commands::dc_vps_snapshot,
             dc::vps_commands::dc_vps_activate,
@@ -2430,6 +2433,11 @@ fn main() {
             dc::vps_commands::dc_vps_star_set,
             dc::vps_dock::dc_vpsdock_fit,
             dc::vps_dock::dc_vpsdock_hide,
+            dc::vps_dock::dc_vpsdock_drag,
+            dc::vps_dock::dc_vpsdock_drag_end,
+            dc::vps_dock::dc_vpsdock_reset_place,
+            dc::vps_dock::dc_vpsdock_take_add,
+            dc::vps_dock::dc_vpsdock_focus,
             dc::vps_dock::dc_vpsdock_set,
             dc::vps_dock::dc_vpsdock_get,
             dc::vps_commands::dc_vps_ls,
