@@ -78,7 +78,10 @@
   function cardValue(mode, f) {
     const alias = String(f.alias || '').trim();
     const hostname = String(f.hostname || '').trim();
-    const user = String(f.user || '').trim() || 'root';
+    const typed = String(f.user || '').trim();
+    // Adding: root unless said otherwise. Editing: empty leaves the entry's User as it is (none
+    // there means ssh logs in as the local user, which a default would quietly change)
+    const user = mode === 'edit' ? (typed || null) : typed || 'root';
     const port = Number(String(f.port == null ? '' : f.port).trim() || 22);
     if (!alias) return { error: '填一个名称' };
     if (!hostname) return { error: '填 IP 或主机名' };
@@ -226,7 +229,7 @@
   async function openCard(mode, alias) {
     closeMenu();
     const f = $('#card'); const e = f.elements;
-    f.reset();
+    f.reset(); f.elements.user.placeholder = '';
     ui.card = { mode, alias: alias || null };
     $('#card-title').textContent = mode === 'edit' ? `编辑 ${alias}` : '添加 VPS';
     $('#card-save').textContent = mode === 'edit' ? '保存' : '添加';
@@ -235,7 +238,8 @@
     $('#card-key-row').hidden = mode === 'edit';
     if (mode === 'edit') {
       const h = ui.hosts.find(x => x.alias === alias) || {};
-      e.hostname.value = h.hostname || ''; e.user.value = h.user || 'root'; e.port.value = h.port || 22;
+      e.hostname.value = h.hostname || ''; e.user.value = h.user || ''; e.port.value = h.port || 22;
+      e.user.placeholder = h.user ? '' : '不填：保持不变（ssh 用本机用户名）';
     } else {
       const sel = e.key; sel.length = 1;
       try { for (const k of (await invoke('dc_vps_folder')).keys || []) sel.add(new Option(`用已有的 ${k}`, k)); } catch (err) { /* only "new key" then */ }

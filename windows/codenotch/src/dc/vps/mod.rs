@@ -217,7 +217,9 @@ fn backup_config(dir: &Path) -> Result<Option<String>, String> {
 pub struct EditVps {
     pub alias: String,
     pub hostname: String,
-    pub user: String,
+    /// None (or empty): the entry's User stays as it is, and none is added.
+    #[serde(default)]
+    pub user: Option<String>,
     #[serde(default = "default_port")]
     pub port: u16,
 }
@@ -226,13 +228,16 @@ pub struct EditVps {
 /// stays byte for byte). Returns the backup's path.
 pub fn edit(dir: &Path, v: EditVps) -> Result<Option<String>, String> {
     sshconfig::validate_hostname(&v.hostname)?;
-    sshconfig::validate_user(&v.user)?;
+    let user = v.user.as_deref().map(str::trim).filter(|u| !u.is_empty());
+    if let Some(u) = user {
+        sshconfig::validate_user(u)?;
+    }
     if v.port == 0 {
         return Err("port: 1–65535".into());
     }
     let cfg = config_file(dir);
     let text = std::fs::read_to_string(&cfg).map_err(|e| format!("{}: {e}", cfg.display()))?;
-    let edited = sshconfig::edit_block(&text, &v.alias, &v.hostname, &v.user, v.port)?;
+    let edited = sshconfig::edit_block(&text, &v.alias, &v.hostname, user, v.port)?;
     if edited == text {
         return Ok(None);
     }

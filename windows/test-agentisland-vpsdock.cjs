@@ -84,6 +84,7 @@ test('the add / edit card checks and shapes its fields', () => {
   assert.deepEqual(D.cardValue('add', { alias: 'sg', hostname: 'h', user: 'ubuntu', port: '2222', key: 'id_ed25519' }).value.existing_key, 'id_ed25519');
   assert.deepEqual(D.cardValue('edit', { alias: 'sg', hostname: 'h', user: 'u', port: 23, key: 'ignored' }),
     { value: { alias: 'sg', hostname: 'h', user: 'u', port: 23 } }, 'an edit never sends a key');
+  assert.equal(D.cardValue('edit', { alias: 'sg', hostname: 'h', user: ' ', port: 22 }).value.user, null, 'an edit with no user keeps the entry\'s User');
   assert.equal(D.cardValue('add', { alias: '', hostname: 'h' }).error, '填一个名称');
   assert.equal(D.cardValue('add', { alias: 'a', hostname: ' ' }).error, '填 IP 或主机名');
   for (const port of ['0', '70000', '2.5', 'x']) assert.equal(D.cardValue('add', { alias: 'a', hostname: 'h', port }).error, '端口：1–65535', port);

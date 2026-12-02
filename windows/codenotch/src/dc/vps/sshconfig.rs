@@ -151,7 +151,9 @@ pub fn install_command(public_key: &str) -> String {
 /// line naming this one host is edited; a line naming several is shared by all of them, and
 /// changing it here would change the others too. A missing key goes right under the `Host` line
 /// (Port only when it is not 22, ssh's default).
-pub fn edit_block(text: &str, alias: &str, hostname: &str, user: &str, port: u16) -> Result<String, String> {
+/// `user` None: the block's User is left as it is, and none is added (ssh then logs in as the
+/// local user, which a default here would silently change).
+pub fn edit_block(text: &str, alias: &str, hostname: &str, user: Option<&str>, port: u16) -> Result<String, String> {
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let key_of = |l: &str| split_line(l).map(|(k, _)| k);
     let mut start = None;
@@ -177,9 +179,10 @@ pub fn edit_block(text: &str, alias: &str, hostname: &str, user: &str, port: u16
     };
     let indent = (start + 1..end).find(|&i| key_of(lines[i]).is_some()).map(|i| lead(lines[i])).unwrap_or_else(|| "  ".into());
 
-    let want = [("hostname", "HostName", hostname.to_string()), ("user", "User", user.to_string()), ("port", "Port", port.to_string())];
+    let want = [("hostname", "HostName", hostname.to_string()), ("user", "User", user.unwrap_or_default().to_string()), ("port", "Port", port.to_string())];
     let mut out: Vec<String> = lines.iter().map(|s| s.to_string()).collect();
-    let mut done = [false; 3];
+    // Without a user, User counts as done from the start: never rewritten, never added
+    let mut done = [false, user.is_none(), false];
     for i in start + 1..end {
         let Some(k) = key_of(lines[i]) else { continue };
         // The first of each wins, as in ssh: later repeats are left alone
@@ -208,6 +211,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_edit_without_a_user_leaves_ssh_s_default_alone() {
+        // No User line: ssh logs in as the local user; changing only the address must keep it so
+        assert_eq!(edit_block("Host a\n  HostName 192.0.2.1\n", "a", "192.0.2.2", None, 22).unwrap(), "Host a\n  HostName 192.0.2.2\n");
+        // A User line there is kept as it is
+        assert_eq!(edit_block("Host a\n  User ops\n", "a", "192.0.2.2", None, 22).unwrap(), "Host a\n  HostName 192.0.2.2\n  User ops\n");
+    }
+
+    #[test]
     fn an_entry_kept_for_its_tunnels_is_marked() {
         let h = parse("Host tun
   HostName 192.0.2.5
@@ -227,31 +238,31 @@ Host both other
     #[test]
     fn editing_a_host_changes_only_its_address_user_and_port() {
         let text = "Host a\n  HostName 192.0.2.1\n  User root\n  Port 22\n  IdentityFile k\n  RemoteForward 127.0.0.1:8000 127.0.0.1:8000\n\nHost b\n  HostName 192.0.2.2\n";
-        let out = edit_block(text, "a", "198.51.100.7", "ubuntu", 2222).unwrap();
+        let out = edit_block(text, "a", "198.51.100.7", Some("ubuntu"), 2222).unwrap();
         assert_eq!(out, "Host a\n  HostName 198.51.100.7\n  User ubuntu\n  Port 2222\n  IdentityFile k\n  RemoteForward 127.0.0.1:8000 127.0.0.1:8000\n\nHost b\n  HostName 192.0.2.2\n");
     }
 
     #[test]
     fn editing_keeps_each_lines_own_ending_and_comments() {
         let text = "# mine\r\nHost a\r\n    hostname=192.0.2.1\r\n    # User old\r\n    User root\n";
-        let out = edit_block(text, "a", "192.0.2.9", "dev", 22).unwrap();
+        let out = edit_block(text, "a", "192.0.2.9", Some("dev"), 22).unwrap();
         assert_eq!(out, "# mine\r\nHost a\r\n    HostName 192.0.2.9\r\n    # User old\r\n    User dev\n");
     }
 
     #[test]
     fn editing_adds_what_the_block_lacks_under_its_host_line() {
-        let out = edit_block("Host a\n  IdentityFile k\nHost b\n", "a", "192.0.2.3", "root", 23).unwrap();
+        let out = edit_block("Host a\n  IdentityFile k\nHost b\n", "a", "192.0.2.3", Some("root"), 23).unwrap();
         assert_eq!(out, "Host a\n  HostName 192.0.2.3\n  User root\n  Port 23\n  IdentityFile k\nHost b\n");
         // Port 22 is ssh's default: not written when it was not there; a last line without newline
-        assert_eq!(edit_block("Host a", "a", "192.0.2.3", "root", 22).unwrap(), "Host a\n  HostName 192.0.2.3\n  User root\n");
+        assert_eq!(edit_block("Host a", "a", "192.0.2.3", Some("root"), 22).unwrap(), "Host a\n  HostName 192.0.2.3\n  User root\n");
     }
 
     #[test]
     fn editing_refuses_a_shared_or_missing_host() {
-        assert!(edit_block("Host a a-alt\n  HostName x\n", "a", "y", "root", 22).unwrap_err().contains("shares"));
-        assert!(edit_block("Host b\n  HostName x\n", "a", "y", "root", 22).unwrap_err().contains("not in"));
+        assert!(edit_block("Host a a-alt\n  HostName x\n", "a", "y", Some("root"), 22).unwrap_err().contains("shares"));
+        assert!(edit_block("Host b\n  HostName x\n", "a", "y", Some("root"), 22).unwrap_err().contains("not in"));
         // A Match block ends the host's block: its User is not the host's
-        assert_eq!(edit_block("Host a\nMatch all\n  User x\n", "a", "h", "root", 22).unwrap(), "Host a\n  HostName h\n  User root\nMatch all\n  User x\n");
+        assert_eq!(edit_block("Host a\nMatch all\n  User x\n", "a", "h", Some("root"), 22).unwrap(), "Host a\n  HostName h\n  User root\nMatch all\n  User x\n");
     }
 
     const SAMPLE: &str = r#"
