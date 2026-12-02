@@ -1,60 +1,216 @@
-/* [agentisland] VPS dock — right-edge floating panel for starred VPSes.
- * Owned by UI & QA (AGENTS.md section 1), built on shared tokens.css.
+/* [agentisland] VPS dock — "Moody Status Badges" floating pastel pill redesign.
+ * Owned by UI & QA (AGENTS.md section 1), built on shared tokens.css + vpsdock-layout.css.
  *
  * Contract relied on by vpsdock.js:
- *   #dock(.open .pinned), #dock-head, #pin[aria-pressed], #refresh, #hide, #rows,
+ *   #wrap, #dock(.open .pinned .empty), #dock-head, #add, #add-first, #pin[aria-pressed],
+ *   #refresh, #hide, #rows, #strip > .dk-seg.{up,down,err,unknown}, #card.dk-card,
  *   .dk-row[data-alias].{up,down,err,unknown}, .dk-dot(.run) > .dk-badge,
- *   .dk-body, .dk-top, .dk-name, .dk-ms, .dk-facts, .dk-last.{run,ok,bad},
+ *   .dk-body, .dk-top, .dk-name, .dk-ms, .dk-facts, .dk-last.{run,ok,bad}, .dk-star,
  *   .dk-menu > button[data-act].
  *
  * Sizing invariant:
- *   The Tauri window is resized to #dock's measured bounding box (dc_vpsdock_fit).
- *   Therefore #dock MUST NOT stretch to the viewport, MUST NOT carry outer box-shadow that
- *   bleeds past its border box, and MUST NOT animate width, height, or padding.
+ *   The Tauri window is resized to #wrap's measured bounding box (dc_vpsdock_fit).
+ *   Therefore #dock MUST NOT stretch to the viewport and MUST NOT animate width, height, or
+ *   padding. Outer box-shadow lives cleanly inside #wrap's transparent shadow gutter.
  */
+
+:root {
+  /* Moody Status Badges — unified bright low-saturation pastels on dark & light desktops */
+  --mood-up-bg: #DCFCE7;
+  --mood-up-fg: #166534;
+  --mood-up-rim: rgba(22, 101, 52, 0.12);
+  --mood-up-shadow: rgba(22, 101, 52, 0.18);
+
+  --mood-run-bg: #FEF9C3;
+  --mood-run-fg: #854D0E;
+  --mood-run-rim: rgba(133, 77, 14, 0.14);
+  --mood-run-shadow: rgba(133, 77, 14, 0.18);
+
+  --mood-bad-bg: #F8D7DA;
+  --mood-bad-fg: #B91C1C;
+  --mood-bad-rim: rgba(185, 28, 28, 0.13);
+  --mood-bad-shadow: rgba(185, 28, 28, 0.18);
+
+  --mood-idle-bg: #F3F4F6;
+  --mood-idle-fg: #4B5563;
+  --mood-idle-rim: rgba(75, 85, 99, 0.12);
+  --mood-idle-shadow: rgba(75, 85, 99, 0.15);
+
+  /* Expressive 20x20 linear SVG face masks */
+  --face-smile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='10' cy='10' r='8' stroke='black' stroke-width='1.75'/%3E%3Ccircle cx='7.2' cy='8.3' r='1.15' fill='black'/%3E%3Ccircle cx='12.8' cy='8.3' r='1.15' fill='black'/%3E%3Cpath d='M6.8 12.1c.8 1.5 2 2.2 3.2 2.2s2.4-.7 3.2-2.2' stroke='black' stroke-width='1.75' stroke-linecap='round'/%3E%3C/svg%3E");
+  --face-think: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='10' cy='10' r='8' stroke='black' stroke-width='1.75'/%3E%3Ccircle cx='7.2' cy='8.3' r='1.15' fill='black'/%3E%3Cpath d='M11.3 8.6c.6-.9 2-.9 2.6 0' stroke='black' stroke-width='1.7' stroke-linecap='round'/%3E%3Cpath d='M7.6 12.8c1.1.85 2.75.65 3.9-.35' stroke='black' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E");
+  --face-sad: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='10' cy='10' r='8' stroke='black' stroke-width='1.75'/%3E%3Ccircle cx='7.2' cy='8.3' r='1.15' fill='black'/%3E%3Ccircle cx='12.8' cy='8.3' r='1.15' fill='black'/%3E%3Cpath d='M6.8 14.1c.8-1.5 2-2.2 3.2-2.2s2.4.7 3.2 2.2' stroke='black' stroke-width='1.75' stroke-linecap='round'/%3E%3C/svg%3E");
+  --face-calm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='10' cy='10' r='8' stroke='black' stroke-width='1.75'/%3E%3Cpath d='M6.1 8.8c.55.7 1.65.7 2.2 0' stroke='black' stroke-width='1.65' stroke-linecap='round'/%3E%3Cpath d='M11.7 8.8c.55.7 1.65.7 2.2 0' stroke='black' stroke-width='1.65' stroke-linecap='round'/%3E%3Cpath d='M7.6 13.1h4.8' stroke='black' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E");
+
+  /* Capsule chrome — calibrated to stay crisp over both dark terminals & light pages */
+  --dk-shell-bg: rgba(24, 24, 27, 0.94);
+  --dk-shell-border: rgba(255, 255, 255, 0.14);
+  --dk-shell-highlight: rgba(255, 255, 255, 0.08);
+  --dk-shell-shadow: 0 8px 24px rgba(0, 0, 0, 0.24), 0 2px 6px rgba(0, 0, 0, 0.14);
+  --dk-card-bg: rgba(26, 26, 30, 0.97);
+  --dk-scroll-thumb: rgba(255, 255, 255, 0.24);
+  --dk-scroll-thumb-hover: rgba(255, 255, 255, 0.42);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --dk-shell-bg: rgba(255, 255, 255, 0.96);
+    --dk-shell-border: rgba(15, 23, 42, 0.10);
+    --dk-shell-highlight: rgba(255, 255, 255, 0.92);
+    --dk-shell-shadow: 0 8px 24px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.06);
+    --dk-card-bg: rgba(255, 255, 255, 0.98);
+    --dk-scroll-thumb: rgba(15, 23, 42, 0.20);
+    --dk-scroll-thumb-hover: rgba(15, 23, 42, 0.36);
+  }
+}
 
 html, body {
   margin: 0;
   background: transparent;
   overflow: hidden;
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.4;
   color: var(--ink-primary);
   user-select: none;
 }
 
+/* ---- Shadow gutter on #wrap so outer box-shadow never clips at the window edge ---- */
+body #wrap {
+  padding: 10px 14px 20px 14px;
+}
+
+body[data-edge="yes"][data-side="right"] #wrap {
+  padding: 10px 0 20px 18px;
+}
+
+body[data-edge="yes"][data-side="left"] #wrap {
+  padding: 10px 18px 20px 0;
+}
+
+body #wrap:has(> #strip:not([hidden])) {
+  padding: 0;
+}
+
+/* ---- Outer Dock Capsule ---- */
 #dock {
   position: absolute;
   top: 0;
   left: 0;
   display: inline-flex;
   flex-direction: column;
-  background: var(--surface-base);
-  border: 1px solid var(--border-default);
+  background: var(--dk-shell-bg);
+  border: 1px solid var(--dk-shell-border);
+  border-radius: 20px;
+  padding: 6px;
+  box-shadow: var(--dk-shell-shadow), inset 0 1px 0 var(--dk-shell-highlight);
+}
+
+body[data-edge="yes"][data-side="right"] #wrap > #dock {
   border-right: 0;
-  border-radius: 12px 0 0 12px;
-  padding: 6px 5px 6px 6px;
-  box-shadow: inset 0 1px 0 var(--border-highlight);
+  border-radius: 20px 0 0 20px;
+}
+
+body[data-edge="yes"][data-side="left"] #wrap > #dock {
+  border-left: 0;
+  border-right: 1px solid var(--dk-shell-border);
+  border-radius: 0 20px 20px 0;
+}
+
+body[data-edge="no"] #wrap > #dock {
+  border: 1px solid var(--dk-shell-border);
+  border-radius: 20px;
 }
 
 #dock.open {
-  width: 276px;
-  padding: 8px 8px 9px;
+  width: 232px;
+  padding: 8px;
 }
 
 #dock.pinned {
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--border-default));
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--dk-shell-border));
 }
+
+/* ---- Zero state (no VPS yet): single floating rounded + button ---- */
+body #wrap > #dock.empty,
+body[data-edge] #wrap > #dock.empty,
+body[data-edge][data-side] #wrap > #dock.empty {
+  width: auto;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+#dock.empty #dock-head,
+#dock.empty.open #dock-head {
+  display: none;
+}
+
+#dock #add-first {
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 15px;
+  border: 1px solid var(--dk-shell-border);
+  background: var(--dk-shell-bg);
+  color: var(--ink-primary);
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1;
+  box-shadow: var(--dk-shell-shadow), inset 0 1px 0 var(--dk-shell-highlight);
+  cursor: pointer;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+#dock #add-first:hover {
+  transform: translateY(-1px);
+  border-color: var(--border-strong);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18), 0 3px 8px rgba(0, 0, 0, 0.10), inset 0 1px 0 var(--dk-shell-highlight);
+}
+
+#dock #add-first:active {
+  transform: translateY(0) scale(0.95);
+}
+
+/* ---- Tucked 4px screen-edge strip ---- */
+#wrap #strip {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 4px;
+  padding: 3px 0;
+}
+
+#wrap #strip .dk-seg {
+  display: block;
+  width: 4px;
+  height: 14px;
+  border-radius: 99px;
+  background: #94a3b8;
+}
+
+#wrap #strip .dk-seg.up { background: #22c55e; }
+#wrap #strip .dk-seg.err { background: #ef4444; }
+#wrap #strip .dk-seg.down { background: #f87171; }
+#wrap #strip .dk-seg.unknown { background: #94a3b8; }
 
 /* ---- Expanded header ---- */
 #dock-head {
   display: none;
   align-items: center;
-  gap: 3px;
-  padding: 0 1px 7px 5px;
+  gap: 2px;
+  padding: 0 2px 7px 6px;
   margin-bottom: 6px;
   border-bottom: 1px solid var(--border-subtle);
+  cursor: grab;
+}
+
+#dock-head:active {
+  cursor: grabbing;
 }
 
 #dock.open #dock-head {
@@ -74,27 +230,29 @@ html, body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 23px;
-  height: 23px;
+  width: 24px;
+  height: 24px;
   padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  border: 0;
+  border-radius: 8px;
   background: transparent;
   color: var(--ink-secondary);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1;
-  transition: background var(--t-fast) ease, border-color var(--t-fast) ease, color var(--t-fast) ease;
+  transition: background-color var(--t-fast) ease, color var(--t-fast) ease, transform 0.15s ease;
 }
 
 .dk-icon:hover {
   background: var(--surface-hover);
-  border-color: var(--border-subtle);
   color: var(--ink-primary);
+}
+
+.dk-icon:active {
+  transform: scale(0.93);
 }
 
 #pin[aria-pressed="true"] {
   background: var(--accent-soft);
-  border-color: var(--accent-border);
   color: var(--accent);
 }
 
@@ -103,169 +261,230 @@ html, body {
 }
 
 #hide {
-  font-size: 14px;
+  font-size: 15px;
 }
 
 #hide:hover {
   background: var(--status-bad-soft);
-  border-color: color-mix(in srgb, var(--status-bad) 30%, transparent);
   color: var(--status-bad);
 }
 
-/* ---- Rows (collapsed dots / expanded cards) ---- */
+/* ---- Pill List (4-row compact viewport + sleek ultra-thin scroll indicator) ---- */
 #rows {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
+  padding: 2px 1px;
+  scroll-behavior: smooth;
+  overscroll-behavior: contain;
 }
 
-#dock.open #rows {
-  gap: 5px;
+#rows::-webkit-scrollbar {
+  width: 4px;
 }
 
+#rows::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+#rows::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 99px;
+}
+
+#rows:hover::-webkit-scrollbar-thumb,
+#rows:active::-webkit-scrollbar-thumb {
+  background: var(--dk-scroll-thumb);
+}
+
+#rows::-webkit-scrollbar-thumb:hover {
+  background: var(--dk-scroll-thumb-hover);
+}
+
+/* ---- Moody Status Badge Pill (.dk-row) ---- */
 .dk-row {
+  --row-bg: var(--mood-idle-bg);
+  --row-fg: var(--mood-idle-fg);
+  --row-rim: var(--mood-idle-rim);
+  --row-shadow: var(--mood-idle-shadow);
+  position: relative;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
   gap: 9px;
-  padding: 5px 6px 5px 5px;
-  border-radius: var(--radius-md);
-  border: 1px solid transparent;
+  min-height: 38px;
+  padding: 8px 9px;
+  border-radius: 14px;
+  border: 1px solid var(--row-rim);
+  background-color: var(--row-bg);
+  color: var(--row-fg);
   cursor: pointer;
-  transition: background var(--t-fast) ease, border-color var(--t-fast) ease, opacity var(--t-fast) ease;
-}
-
-.dk-row:hover,
-.dk-row:focus-visible {
-  background: var(--surface-hover);
-  outline: none;
-}
-
-.dk-row:focus-visible {
-  border-color: var(--accent-border);
-  box-shadow: 0 0 0 2px var(--focus-ring);
+  transition:
+    background-color 0.3s ease,
+    color 0.3s ease,
+    border-color 0.3s ease,
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.2s ease;
 }
 
 #dock.open .dk-row {
   justify-content: flex-start;
-  gap: 11px;
-  padding: 7px 9px 7px 8px;
-  background: var(--surface-raised);
-  border-color: var(--border-subtle);
+  padding: 9px 11px 9px 10px;
 }
 
-#dock.open .dk-row:hover {
-  background: var(--surface-hover);
-  border-color: var(--border-default);
+.dk-row:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 5px 14px var(--row-shadow);
 }
 
-#dock.open .dk-row.down {
-  background: var(--surface-canvas);
-  opacity: 0.66;
+.dk-row:active {
+  transform: translateY(0) scale(0.97);
+  box-shadow: 0 2px 6px var(--row-shadow);
 }
 
-#dock.open .dk-row.down:hover {
-  opacity: 0.88;
+.dk-row:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--focus-ring);
 }
 
-#dock.open .dk-row.err {
-  border-color: color-mix(in srgb, var(--status-bad) 34%, var(--border-subtle));
+/* 1. Running / Online — soft mint green + deep forest green + smile */
+.dk-row.up {
+  --row-bg: var(--mood-up-bg);
+  --row-fg: var(--mood-up-fg);
+  --row-rim: var(--mood-up-rim);
+  --row-shadow: var(--mood-up-shadow);
 }
 
-#dock.open .dk-row:has(.dk-dot.run) {
-  background: color-mix(in srgb, var(--accent) 7%, var(--surface-raised));
-  border-color: color-mix(in srgb, var(--accent) 34%, var(--border-subtle));
+/* 2. Connecting / Busy — soft warm yellow + deep amber + winking/thinking face */
+.dk-row.connecting,
+.dk-row:has(.dk-dot.run) {
+  --row-bg: var(--mood-run-bg);
+  --row-fg: var(--mood-run-fg);
+  --row-rim: var(--mood-run-rim);
+  --row-shadow: var(--mood-run-shadow);
 }
 
-#dock.open .dk-row:has(.dk-dot.run):hover {
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface-raised));
-  border-color: var(--accent-border);
+/* 3. Offline / Blocked / Error — soft coral pink + brick red + sad face */
+.dk-row.down,
+.dk-row.err {
+  --row-bg: var(--mood-bad-bg);
+  --row-fg: var(--mood-bad-fg);
+  --row-rim: var(--mood-bad-rim);
+  --row-shadow: var(--mood-bad-shadow);
 }
 
-/* ---- Status dot & running AI count badge ---- */
-/* Keep .dk-dot at opacity:1 so child .dk-badge is never dimmed by parent opacity */
+/* 4. Draft / Idle — soft cool gray + slate gray + calm closed-eye face */
+.dk-row.unknown {
+  --row-bg: var(--mood-idle-bg);
+  --row-fg: var(--mood-idle-fg);
+  --row-rim: var(--mood-idle-rim);
+  --row-shadow: var(--mood-idle-shadow);
+}
+
+/* ---- 20x20 Linear Expressive Face Icon (.dk-dot) & Agent Count Badge ---- */
 .dk-dot {
   position: relative;
   flex: none;
-  width: 9px;
-  height: 9px;
-  margin: 4px 5px 3px 2px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--ink-muted) 48%, transparent);
-}
-
-#dock.open .dk-dot {
-  margin: 4px 2px 0 1px;
-}
-
-.dk-dot.up {
-  background: var(--status-ok);
-  box-shadow: 0 0 0 2.5px var(--status-ok-soft);
-}
-
-.dk-dot.down {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: transparent;
-  box-shadow: inset 0 0 0 1.6px color-mix(in srgb, var(--ink-muted) 68%, transparent);
 }
 
-.dk-dot.err {
-  background: var(--status-bad);
-  box-shadow: 0 0 0 2.5px var(--status-bad-soft);
-}
-
-.dk-dot.unknown {
-  background: color-mix(in srgb, var(--ink-muted) 52%, transparent);
-}
-
-.dk-dot.run {
-  box-shadow: 0 0 0 2px var(--surface-base), 0 0 0 3.6px var(--accent);
-}
-
-.dk-dot.run::after {
+.dk-dot::before {
   content: "";
-  position: absolute;
-  inset: -4px;
-  border-radius: 50%;
-  border: 1.5px solid var(--accent);
-  opacity: 0.55;
-  pointer-events: none;
-  animation: dk-ring-pulse 1.8s ease-in-out infinite;
+  width: 20px;
+  height: 20px;
+  display: block;
+  background-color: currentColor;
+  -webkit-mask: var(--face-calm) center / 20px 20px no-repeat;
+  mask: var(--face-calm) center / 20px 20px no-repeat;
+  transform-origin: center;
+  animation: dk-jelly-idle 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
-@keyframes dk-ring-pulse {
-  0%, 100% { opacity: 0.2; transform: scale(0.92); }
-  50% { opacity: 0.75; transform: scale(1.1); }
+.dk-dot.up::before {
+  -webkit-mask-image: var(--face-smile);
+  mask-image: var(--face-smile);
+  animation: dk-jelly-up 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.dk-dot.down::before,
+.dk-dot.err::before {
+  -webkit-mask-image: var(--face-sad);
+  mask-image: var(--face-sad);
+  animation: dk-jelly-bad 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.dk-dot.unknown::before {
+  -webkit-mask-image: var(--face-calm);
+  mask-image: var(--face-calm);
+  animation: dk-jelly-idle 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.dk-dot.run::before,
+.dk-row.connecting .dk-dot::before {
+  -webkit-mask-image: var(--face-think);
+  mask-image: var(--face-think);
+  animation:
+    dk-jelly-run 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) 1,
+    dk-mood-think 2.4s ease-in-out 0.42s infinite;
+}
+
+/* Per-state keyframes re-trigger the 0.8 -> 1.0 spring jelly pop whenever a row switches state */
+@keyframes dk-jelly-up {
+  0% { transform: scale(0.8); }
+  100% { transform: scale(1); }
+}
+
+@keyframes dk-jelly-run {
+  0% { transform: scale(0.8); }
+  100% { transform: scale(1); }
+}
+
+@keyframes dk-jelly-bad {
+  0% { transform: scale(0.8); }
+  100% { transform: scale(1); }
+}
+
+@keyframes dk-jelly-idle {
+  0% { transform: scale(0.8); }
+  100% { transform: scale(1); }
+}
+
+@keyframes dk-mood-think {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  35% { transform: scale(1.06) rotate(-5deg); }
+  70% { transform: scale(0.96) rotate(4deg); }
 }
 
 .dk-badge {
   position: absolute;
-  top: -6px;
-  right: -8px;
+  top: -5px;
+  right: -6px;
   min-width: 14px;
   height: 14px;
   padding: 0 3.5px;
   border-radius: 99px;
-  background: var(--accent);
-  color: var(--ink-on-accent);
-  font-family: var(--font-mono);
+  background: var(--row-fg);
+  color: #ffffff;
+  font-family: var(--font-sans);
   font-size: 9px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 14px;
   text-align: center;
-  box-shadow: 0 0 0 1.5px var(--surface-base);
+  box-shadow: 0 0 0 1.5px var(--row-bg);
   pointer-events: none;
 }
 
-#dock.open .dk-badge {
-  box-shadow: 0 0 0 1.5px var(--surface-raised);
-}
-
-/* ---- Card body (only rendered when #dock.open) ---- */
+/* ---- Single-line Minimalist Pill Text (.dk-body) ---- */
 .dk-body {
   min-width: 0;
   flex: 1;
-  animation: dk-enter 140ms var(--ease-out) both;
+  animation: dk-enter 160ms var(--ease-out) both;
 }
 
 @keyframes dk-enter {
@@ -275,17 +494,17 @@ html, body {
 
 .dk-top {
   display: flex;
-  gap: 8px;
-  align-items: baseline;
+  gap: 6px;
+  align-items: center;
 }
 
 .dk-name {
   flex: 1;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.01em;
-  color: var(--ink-primary);
+  color: currentColor;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -293,46 +512,144 @@ html, body {
 
 .dk-ms {
   flex: none;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-muted);
-}
-
-.dk-facts {
-  margin-top: 2px;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.dk-last {
-  margin-top: 4px;
-  padding-top: 4px;
-  border-top: 1px solid var(--border-subtle);
+  font-family: var(--font-sans);
   font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.dk-last.run {
-  color: var(--accent);
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: currentColor;
+  opacity: 0.72;
 }
 
-.dk-last.ok {
-  color: var(--status-ok);
+/* Single-line minimalist mode keeps secondary lines out of the pill (preserved for DOM contract) */
+.dk-facts,
+.dk-last {
+  display: none;
 }
 
-.dk-last.bad {
-  color: var(--status-bad);
+.dk-last.run { color: var(--mood-run-fg); }
+.dk-last.ok { color: var(--mood-up-fg); }
+.dk-last.bad { color: var(--mood-bad-fg); }
+
+.dk-star {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: currentColor;
+  font-size: 12px;
+  line-height: 1;
+  opacity: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.16s ease, background-color 0.16s ease, transform 0.14s ease;
+}
+
+.dk-star.on {
+  opacity: 0.55;
+}
+
+.dk-row:hover .dk-star,
+.dk-row:focus-within .dk-star,
+.dk-star:focus-visible {
+  opacity: 0.85;
+}
+
+.dk-star:hover {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.08);
+  transform: scale(1.08);
+}
+
+/* ---- Slide-out Add / Edit VPS Configuration Card (#card) ---- */
+#card.dk-card {
+  width: 252px;
+  margin: 0 10px;
+  padding: 12px 14px 14px;
+  gap: 9px;
+  background: var(--dk-card-bg);
+  border: 1px solid var(--dk-shell-border);
+  border-radius: 18px;
+  box-shadow: var(--dk-shell-shadow), inset 0 1px 0 var(--dk-shell-highlight);
+  animation: dk-card-in 200ms var(--ease-out) both;
+}
+
+@keyframes dk-card-in {
+  from { opacity: 0; transform: translateX(8px) scale(0.98); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+body[data-side="left"] #card.dk-card {
+  animation-name: dk-card-in-left;
+}
+
+@keyframes dk-card-in-left {
+  from { opacity: 0; transform: translateX(-8px) scale(0.98); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+#card .dk-card-head {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+#card .dk-field {
+  font-size: 11.5px;
+  font-weight: 500;
+  gap: 4px;
+  color: var(--ink-secondary);
+}
+
+#card .dk-field input,
+#card .dk-field select {
+  padding: 6px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--border-default);
+  background: var(--surface-input);
+  color: var(--ink-primary);
+  font-size: 12.5px;
+  transition: border-color var(--t-fast) ease, box-shadow var(--t-fast) ease;
+}
+
+#card .dk-field input:focus,
+#card .dk-field select:focus {
+  outline: none;
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+#card .dk-card-msg {
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+#card .dk-card-msg.run { color: var(--accent); }
+#card .dk-card-msg.ok { color: var(--status-ok); }
+#card .dk-card-msg.bad { color: var(--status-bad); }
+
+#card .dk-primary {
+  padding: 7px 16px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: var(--accent);
+  color: var(--ink-on-accent);
+  transition: background-color var(--t-fast) ease, transform 0.14s ease;
+}
+
+#card .dk-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  transform: translateY(-1px);
+}
+
+#card .dk-primary:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 /* ---- Context menu ---- */
@@ -342,25 +659,25 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  min-width: 158px;
-  padding: 4px;
-  border-radius: var(--radius-md);
-  background: var(--surface-overlay);
-  border: 1px solid var(--border-default);
-  box-shadow: inset 0 1px 0 var(--border-highlight);
+  min-width: 172px;
+  padding: 5px;
+  border-radius: 14px;
+  background: var(--dk-card-bg);
+  border: 1px solid var(--dk-shell-border);
+  box-shadow: var(--dk-shell-shadow), inset 0 1px 0 var(--dk-shell-highlight);
 }
 
 .dk-menu button {
   text-align: left;
   padding: 6px 10px;
   border: 0;
-  border-radius: var(--radius-xs);
+  border-radius: 9px;
   background: transparent;
   color: var(--ink-primary);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: background 90ms ease, color 90ms ease;
+  transition: background-color 90ms ease, color 90ms ease;
 }
 
 .dk-menu button:hover,
@@ -378,8 +695,8 @@ html, body {
 .dk-menu button[data-act="unstar"]::before {
   content: "";
   position: absolute;
-  left: 6px;
-  right: 6px;
+  left: 8px;
+  right: 8px;
   top: -3px;
   height: 1px;
   background: var(--border-subtle);
@@ -393,8 +710,15 @@ html, body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dk-dot.run::after,
-  .dk-body {
-    animation: none;
+  .dk-row,
+  #dock #add-first,
+  #card .dk-primary {
+    transition: none;
+  }
+
+  .dk-dot::before,
+  .dk-body,
+  #card.dk-card {
+    animation: none !important;
   }
 }

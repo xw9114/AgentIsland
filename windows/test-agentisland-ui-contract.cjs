@@ -23,8 +23,8 @@ test('all AgentIsland standalone pages load tokens.css and keep their JS anchors
       ['app', 'side', 'folder-path', 'host-filter', 'hosts', 'add-btn', 'pane0', 'pane1', 'jobs-wrap', 'split', 'chat', 'chat-top', 't3-btn', 'add', 'ask', 'preview', 'menu', 'toast']],
     ['t3panel.html', ['tokens.css', 't3panel.css', 't3panel.js'],
       ['open', 'sum', 'reload', 'fold', 'filter', 'list', 'msg', 'help', 'install-btn', 'install', 'acts', 'repair', 'retry', 'folded', 'fdot']],
-    ['vpsdock.html', ['tokens.css', 'vpsdock.css', 'vpsdock.js'],
-      ['dock', 'dock-head', 'refresh', 'pin', 'hide', 'rows']],
+    ['vpsdock.html', ['tokens.css', 'vpsdock.css', 'vpsdock-layout.css', 'vpsdock.js'],
+      ['wrap', 'dock', 'dock-head', 'add', 'refresh', 'pin', 'hide', 'rows', 'add-first', 'strip', 'card', 'card-title', 'card-close', 'card-save']],
     ['t3home.html', ['tokens.css'], ['state']],
     ['reason.html', ['tokens.css'], ['title', 'what', 'reason', 'msg', 'count', 'cancel', 'send']],
   ];
@@ -66,12 +66,16 @@ test('console.css covers #vps-view card, .host.cur[aria-current], .star, .vv-net
   }
 });
 
-test('vpsdock.css covers all dock states, respects reduced-motion and avoids sizing transitions on #dock', () => {
+test('vpsdock.css covers moody pastel badges, zero-state +, card, strip, reduced-motion and no sizing transitions on #dock', () => {
   const css = read('vpsdock.css');
   for (const sel of [
     /#dock\b/,
     /#dock\.open\b/,
     /#dock\.pinned\b/,
+    /#dock\.empty\b/,
+    /#add-first\b/,
+    /#card\.dk-card\b/,
+    /#strip\b/,
     /#pin\[aria-pressed="true"\]/,
     /\.dk-dot\.up\b/,
     /\.dk-dot\.down\b/,
@@ -83,6 +87,15 @@ test('vpsdock.css covers all dock states, respects reduced-motion and avoids siz
     /\.dk-last\.ok\b/,
     /\.dk-last\.bad\b/,
     /\.dk-menu\b/,
+    /#DCFCE7/i,
+    /#166534/i,
+    /#FEF9C3/i,
+    /#854D0E/i,
+    /#F8D7DA/i,
+    /#B91C1C/i,
+    /#F3F4F6/i,
+    /#4B5563/i,
+    /cubic-bezier\(0\.34,\s*1\.56,\s*0\.64,\s*1\)/,
     /prefers-reduced-motion:\s*reduce/,
   ]) {
     assert.match(css, sel, `vpsdock.css must cover ${sel}`);

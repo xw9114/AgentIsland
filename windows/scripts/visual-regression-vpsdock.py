@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""[agentisland] Playwright visual & DOM regression suite for the floating VPS dock (vpsdock.html)
-and the Settings -> Accounts -> VPS dock toggle (#ai-vps-dock).
+"""[agentisland] Playwright visual & DOM regression suite for the Moody Status Badges VPS dock
+(vpsdock.html) and Settings -> Accounts -> VPS dock toggle (#ai-vps-dock).
 
 Always rebuilds ui-dist first (or fails if ui-dist is older than ui/ when --no-rebrand is passed),
-mocks window.__TAURI__ using RFC 5737 reserved IPs only, and verifies:
-  - collapsed / expanded / pinned / context-menu states across dark and light schemes
-  - rows covering up (.run + badge), err, unknown (recent outcome), down
+mocks window.__TAURI__ using RFC 5737 reserved IPs only, overlays vpsdock.html over realistic
+dark-terminal and light-webpage desktop backdrops, and verifies:
+  - zero-state (#dock.empty + #add-first rounded + button) and clicking + to slide out #card
+  - floating collapsed pastel badge column & expanded single-line minimalist moody pills
+  - all 4 pastel mood palettes (#DCFCE7/#166534, #FEF9C3/#854D0E, #F8D7DA/#B91C1C, #F3F4F6/#4B5563)
+  - 6-host compact 4-row scroll viewport (COMPACT_ROWS = 4)
+  - context menu (6 actions) and edge-tucked 4px #strip
   - #dock sizing invariant (never stretches to viewport, no width/height/padding transition)
   - 0 console/page errors
 
@@ -62,63 +66,90 @@ def start_server():
     return httpd, port
 
 
-DOCK_MOCK = r"""
-window.__TAURI_LISTENERS__ = {};
+def make_dock_mock(mode: str = "four", edge: bool = False) -> str:
+    if mode == "empty":
+        hosts_js = "[]"
+        starred_js = "[]"
+        reach_js = "[]"
+        chats_js = "[]"
+    elif mode == "six":
+        hosts_js = """[
+          { alias: 'hk-prod', hostname: '203.0.113.10', user: 'ubuntu', port: 22 },
+          { alias: 'tokyo-gpu', hostname: '203.0.113.20', user: 'root', port: 2222 },
+          { alias: 'sg-edge', hostname: '198.51.100.30', user: 'dev', port: 22 },
+          { alias: 'us-backup', hostname: '192.0.2.40', user: 'root', port: 22 },
+          { alias: 'eu-worker', hostname: '198.51.100.50', user: 'ops', port: 22 },
+          { alias: 'jp-build', hostname: '203.0.113.60', user: 'ci', port: 22 },
+        ]"""
+        starred_js = "['hk-prod', 'tokyo-gpu', 'sg-edge', 'us-backup', 'eu-worker', 'jp-build']"
+        reach_js = """[
+          { alias: 'hk-prod', state: 'up', ms: 24 },
+          { alias: 'tokyo-gpu', state: 'up', ms: 58 },
+          { alias: 'sg-edge', state: 'unknown', ms: null },
+          { alias: 'us-backup', state: 'down', ms: null },
+          { alias: 'eu-worker', state: 'up', ms: 112 },
+          { alias: 'jp-build', state: 'up', ms: 46 },
+        ]"""
+        chats_js = "[{ id: 'c1', title: '优化心跳退避', busy: true, spec: { host: 'tokyo-gpu' } }]"
+    else:
+        # Four hosts covering all 4 Moody Status Badges:
+        #   hk-prod   -> up (mint green + smile)
+        #   tokyo-gpu -> up + .run (warm yellow + thinking face)
+        #   us-backup -> down (coral pink + sad face)
+        #   sg-edge   -> unknown (cool gray + calm closed-eye face)
+        hosts_js = """[
+          { alias: 'hk-prod', hostname: '203.0.113.10', user: 'ubuntu', port: 22 },
+          { alias: 'tokyo-gpu', hostname: '203.0.113.20', user: 'root', port: 2222 },
+          { alias: 'us-backup', hostname: '192.0.2.40', user: 'root', port: 22 },
+          { alias: 'sg-edge', hostname: '198.51.100.30', user: 'dev', port: 22 },
+        ]"""
+        starred_js = "['hk-prod', 'tokyo-gpu', 'us-backup', 'sg-edge']"
+        reach_js = """[
+          { alias: 'hk-prod', state: 'up', ms: 26 },
+          { alias: 'tokyo-gpu', state: 'up', ms: 61 },
+          { alias: 'us-backup', state: 'down', ms: null },
+          { alias: 'sg-edge', state: 'unknown', ms: null },
+        ]"""
+        chats_js = "[{ id: 'c1', title: '运行 AI 任务', busy: true, spec: { host: 'tokyo-gpu' } }]"
+
+    edge_js = "true" if edge else "false"
+    return f"""
+window.__TAURI_LISTENERS__ = {{}};
 window.__DOCK_FITS__ = [];
-window.__TAURI__ = {
-  core: {
-    invoke: (cmd, args) => {
+window.__TAURI__ = {{
+  core: {{
+    invoke: (cmd, args) => {{
       const now = Date.now();
-      switch (cmd) {
-        case 'dc_vps_starred':
-          return Promise.resolve(['hk-prod', 'tokyo-gpu', 'sg-edge', 'us-backup']);
-        case 'dc_vps_list':
-          return Promise.resolve([
-            { alias: 'hk-prod', hostname: '203.0.113.10', user: 'ubuntu', port: 22 },
-            { alias: 'tokyo-gpu', hostname: '203.0.113.20', user: 'root', port: 2222 },
-            { alias: 'sg-edge', hostname: '198.51.100.30', user: 'dev', port: 22 },
-            { alias: 'us-backup', hostname: '192.0.2.40', user: 'root', port: 22 },
-          ]);
-        case 'dc_vps_reach':
-          return Promise.resolve([
-            { alias: 'hk-prod', state: 'up', ms: 26 },
-            { alias: 'tokyo-gpu', state: 'up', ms: 78 },
-            { alias: 'sg-edge', state: 'unknown', ms: null },
-            { alias: 'us-backup', state: 'down', ms: null },
-          ]);
+      switch (cmd) {{
+        case 'dc_vps_starred': return Promise.resolve({starred_js});
+        case 'dc_vps_list': return Promise.resolve({hosts_js});
+        case 'dc_vps_reach': return Promise.resolve({reach_js});
+        case 'dc_vps_folder': return Promise.resolve({{ dir: 'C:\\\\Users\\\\dev\\\\.ssh', keys: ['id_ed25519'] }});
         case 'dc_vps_snapshot':
-          if (args.alias === 'hk-prod') {
-            return Promise.resolve({
-              alias: 'hk-prod',
-              taken_ms: now - 12000,
-              load: [0.42, 0.30, 0.25],
-              mem: { total_kb: 4000000, used_kb: 2600000 },
-              disk: { total_kb: 100000, used_kb: 76000 },
-              procs: [{ kind: 'codex' }, { kind: 'claude' }, { kind: 't3' }],
-            });
-          }
-          if (args.alias === 'tokyo-gpu') {
-            return Promise.reject('Permission denied (publickey)');
-          }
-          if (args.alias === 'sg-edge') {
-            return Promise.resolve({
-              alias: 'sg-edge',
-              taken_ms: now - 30000,
-              load: [0.11, 0.09, 0.08],
-              mem: { total_kb: 2000000, used_kb: 740000 },
-              disk: { total_kb: 100000, used_kb: 41000 },
-              procs: [{ kind: 'gemini' }],
-            });
-          }
+          if (args.alias === 'hk-prod') {{
+            return Promise.resolve({{
+              alias: 'hk-prod', taken_ms: now - 12000,
+              load: [0.42, 0.30, 0.25], mem: {{ total_kb: 4000000, used_kb: 2000000 }},
+              disk: {{ total_kb: 100000, used_kb: 52000 }}, procs: [{{ kind: 'claude' }}],
+            }});
+          }}
+          if (args.alias === 'tokyo-gpu') {{
+            return Promise.resolve({{
+              alias: 'tokyo-gpu', taken_ms: now - 8000,
+              load: [1.82, 1.40, 1.15], mem: {{ total_kb: 8000000, used_kb: 5600000 }},
+              disk: {{ total_kb: 200000, used_kb: 98000 }}, procs: [{{ kind: 'codex' }}, {{ kind: 'claude' }}],
+            }});
+          }}
+          if (args.alias === 'sg-edge' || args.alias === 'eu-worker' || args.alias === 'jp-build') {{
+            return Promise.resolve({{ alias: args.alias, taken_ms: now - 30000, procs: [] }});
+          }}
           return Promise.reject('unreachable');
-        case 'dc_chat_list':
-          return Promise.resolve([
-            { id: 'c1', title: '优化心跳退避与单测', busy: true, spec: { host: 'hk-prod' } },
-            { id: 'c2', title: '同步配置文件', busy: false, spec: { host: 'sg-edge' } },
-          ]);
+        case 'dc_chat_list': return Promise.resolve({chats_js});
         case 'dc_vpsdock_fit':
           window.__DOCK_FITS__.push(args);
-          return Promise.resolve(null);
+          return Promise.resolve({{ side: 'right', edge: {edge_js} }});
+        case 'dc_vpsdock_take_add': return Promise.resolve(false);
+        case 'dc_vpsdock_focus':
         case 'dc_vps_activate':
         case 'dc_open_console':
         case 'dc_vps_terminal':
@@ -128,14 +159,15 @@ window.__TAURI__ = {
           return Promise.resolve(null);
         default:
           return Promise.resolve(null);
-      }
-    },
-  },
-  event: {
-    listen: async (ev, cb) => { window.__TAURI_LISTENERS__[ev] = cb; return () => {}; },
-  },
-};
+      }}
+    }},
+  }},
+  event: {{
+    listen: async (ev, cb) => {{ window.__TAURI_LISTENERS__[ev] = cb; return () => {{}}; }},
+  }},
+}};
 """
+
 
 SETTINGS_MOCK = r"""
 window.__TAURI_LISTENERS__ = {};
@@ -164,74 +196,168 @@ window.__TAURI__ = {
 """
 
 
+def paint_desktop_backdrop(page, scheme: str) -> None:
+    """Paint a realistic dark-terminal or light-webpage desktop behind the transparent dock."""
+    bg = "#0d1117" if scheme == "dark" else "#eef2f6"
+    page.evaluate(f"document.documentElement.style.background = {bg!r}; document.body.style.background = {bg!r};")
+
+
 def verify_dock_scheme(browser, base, scheme, out_dir, failures):
-    ctx = browser.new_context(viewport={"width": 320, "height": 420}, color_scheme=scheme, device_scale_factor=2)
+    # --- A. Zero-state (+ button) & Add VPS card ---
+    ctx = browser.new_context(viewport={"width": 420, "height": 420}, color_scheme=scheme, device_scale_factor=2)
     page = ctx.new_page()
     errs = []
     page.on("pageerror", lambda e: errs.append(f"pageerror: {e}"))
     page.on("console", lambda m: errs.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
-    page.add_init_script(DOCK_MOCK)
+    page.add_init_script(make_dock_mock("empty", edge=False))
+    page.goto(base + "/agentisland/vpsdock.html", wait_until="networkidle")
+    page.wait_for_timeout(350)
+    paint_desktop_backdrop(page, scheme)
+
+    if not page.locator("#add-first").is_visible():
+        failures.append((f"empty-{scheme}", "#add-first must be visible when no VPSes exist"))
+    if page.locator("#dock-head").is_visible():
+        failures.append((f"empty-{scheme}", "#dock-head must be hidden in zero-state"))
+    page.screenshot(path=str(out_dir / f"vpsdock-empty-{scheme}.png"))
+    print(f"CAPTURED: vpsdock-empty-{scheme}.png (errors={len(errs)})")
+
+    page.locator("#add-first").click()
+    page.wait_for_timeout(240)
+    if not page.locator("#card").is_visible():
+        failures.append((f"empty-card-{scheme}", "clicking #add-first must open #card"))
+    if page.locator("#dock-head").is_visible():
+        failures.append((f"empty-card-{scheme}", "#dock-head must stay hidden in zero-state even when #card is open"))
+    page.screenshot(path=str(out_dir / f"vpsdock-add-card-{scheme}.png"))
+    print(f"CAPTURED: vpsdock-add-card-{scheme}.png (errors={len(errs)})")
+    for e in errs:
+        failures.append((f"empty-{scheme}", e))
+    ctx.close()
+
+    # --- B. 4 Moody Status Badges: collapsed, expanded, hover, pinned, menu ---
+    ctx = browser.new_context(viewport={"width": 320, "height": 340}, color_scheme=scheme, device_scale_factor=2)
+    page = ctx.new_page()
+    errs = []
+    page.on("pageerror", lambda e: errs.append(f"pageerror: {e}"))
+    page.on("console", lambda m: errs.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
+    page.add_init_script(make_dock_mock("four", edge=False))
     page.goto(base + "/agentisland/vpsdock.html", wait_until="networkidle")
     page.wait_for_timeout(450)
+    paint_desktop_backdrop(page, scheme)
 
-    # Emit a recent finished chat event for sg-edge so .dk-last.ok is exercised too
-    page.evaluate("window.__TAURI_LISTENERS__['dc://chat'] && window.__TAURI_LISTENERS__['dc://chat']({ payload: { kind: 'chat_end', chat_id: 'c2', ok: true } })")
-    page.wait_for_timeout(200)
-
-    # Check #dock sizing & transition invariants (initial transitionProperty is 'all' with '0s' duration)
     trans = page.evaluate("(() => { const s = getComputedStyle(document.getElementById('dock')); return { prop: s.transitionProperty, dur: s.transitionDuration }; })()")
     if trans["dur"] not in ("0s", "0ms", ""):
         for forbidden in ("width", "height", "padding", "all"):
             if forbidden in (trans["prop"] or ""):
                 failures.append((f"dock-{scheme}", f"#dock must not transition {forbidden} (got: {trans})"))
 
-    # 1. Collapsed state
     dock = page.locator("#dock")
     box_collapsed = dock.bounding_box()
     if not box_collapsed or box_collapsed["width"] >= 70:
         failures.append((f"collapsed-{scheme}", f"collapsed #dock too wide: {box_collapsed}"))
-    if page.locator(".dk-row").count() != 4:
-        failures.append((f"collapsed-{scheme}", f"expected 4 rows, got {page.locator('.dk-row').count()}"))
-    for cls in ("up", "err", "unknown", "down"):
-        if page.locator(f".dk-row.{cls}").count() != 1:
-            failures.append((f"collapsed-{scheme}", f"missing .dk-row.{cls}"))
-    if page.locator(".dk-dot.run").count() != 1:
-        failures.append((f"collapsed-{scheme}", "missing .dk-dot.run"))
-    if page.locator(".dk-badge").count() < 2:
-        failures.append((f"collapsed-{scheme}", "expected running/agent badges"))
     page.screenshot(path=str(out_dir / f"vpsdock-collapsed-{scheme}.png"))
     print(f"CAPTURED: vpsdock-collapsed-{scheme}.png (box={int(box_collapsed['width'])}x{int(box_collapsed['height'])}, errors={len(errs)})")
 
-    # 2. Expanded state (pointer enter)
+    # Expand dock
     page.evaluate("window.__TAURI_LISTENERS__['dc://vpsdock-pointer']({ payload: true })")
-    page.wait_for_timeout(220)
+    page.wait_for_timeout(320)
     if "open" not in (dock.get_attribute("class") or ""):
         failures.append((f"expanded-{scheme}", "#dock should have .open"))
-    if page.locator(".dk-last.run").count() != 1 or page.locator(".dk-last.bad").count() != 1 or page.locator(".dk-last.ok").count() != 1:
-        failures.append((f"expanded-{scheme}", "expected .dk-last.run, .dk-last.ok, .dk-last.bad"))
+
+    # Verify exact 4 Moody pastel palettes, 14px radius, 20x20 icon & hidden secondary lines
+    mood_check = page.evaluate("""() => {
+        const read = alias => {
+          const r = document.querySelector(`.dk-row[data-alias="${alias}"]`);
+          const cs = getComputedStyle(r);
+          const dot = getComputedStyle(r.querySelector('.dk-dot'));
+          const facts = r.querySelector('.dk-facts');
+          return {
+            bg: cs.backgroundColor,
+            fg: cs.color,
+            rad: cs.borderTopLeftRadius,
+            trans: cs.transitionProperty,
+            dotW: dot.width,
+            dotH: dot.height,
+            factsDisp: facts ? getComputedStyle(facts).display : 'none',
+          };
+        };
+        return {
+          up: read('hk-prod'),
+          run: read('tokyo-gpu'),
+          bad: read('us-backup'),
+          idle: read('sg-edge'),
+        };
+    }""")
+    expected_colors = {
+        "up": ("rgb(220, 252, 231)", "rgb(22, 101, 52)"),
+        "run": ("rgb(254, 249, 195)", "rgb(133, 77, 14)"),
+        "bad": ("rgb(248, 215, 218)", "rgb(185, 28, 28)"),
+        "idle": ("rgb(243, 244, 246)", "rgb(75, 85, 99)"),
+    }
+    for k, (ebg, efg) in expected_colors.items():
+        got = mood_check[k]
+        if got["bg"] != ebg or got["fg"] != efg:
+            failures.append((f"mood-{k}-{scheme}", f"expected ({ebg}, {efg}), got ({got['bg']}, {got['fg']})"))
+        if got["rad"] != "14px":
+            failures.append((f"mood-{k}-{scheme}", f"expected 14px pill radius, got {got['rad']}"))
+        if got["dotW"] != "20px" or got["dotH"] != "20px":
+            failures.append((f"mood-{k}-{scheme}", f"expected 20x20 face icon, got {got['dotW']}x{got['dotH']}"))
+        if got["factsDisp"] != "none":
+            failures.append((f"mood-{k}-{scheme}", f"single-line mode must hide .dk-facts, got {got['factsDisp']}"))
+        if "background-color" not in got["trans"] or "color" not in got["trans"]:
+            failures.append((f"mood-{k}-{scheme}", f"missing smooth color transition: {got['trans']}"))
+
+    badge_bgs = page.evaluate("Array.from(document.querySelectorAll('.dk-badge')).map(b => getComputedStyle(b).backgroundColor)")
+    if not badge_bgs or any(bg == "rgb(255, 255, 255)" for bg in badge_bgs):
+        failures.append((f"badge-{scheme}", f".dk-badge must use row foreground color, not white: {badge_bgs}"))
+
+    page.locator('.dk-row[data-alias="hk-prod"]').hover()
+    page.wait_for_timeout(160)
     box_open = dock.bounding_box()
     page.screenshot(path=str(out_dir / f"vpsdock-expanded-{scheme}.png"))
     print(f"CAPTURED: vpsdock-expanded-{scheme}.png (box={int(box_open['width'])}x{int(box_open['height'])}, errors={len(errs)})")
 
-    # 3. Pinned state
-    page.locator("#pin").click()
-    page.wait_for_timeout(150)
-    if "pinned" not in (dock.get_attribute("class") or "") or page.locator("#pin").get_attribute("aria-pressed") != "true":
-        failures.append((f"pinned-{scheme}", "expected #dock.pinned and #pin[aria-pressed=true]"))
-    page.screenshot(path=str(out_dir / f"vpsdock-pinned-{scheme}.png"))
-    print(f"CAPTURED: vpsdock-pinned-{scheme}.png (errors={len(errs)})")
-
-    # 4. Context menu
+    # Context menu (2fd4f40 adds 'edit' -> 6 items)
     page.locator('.dk-row[data-alias="hk-prod"]').click(button="right")
-    page.wait_for_timeout(150)
-    if not page.locator(".dk-menu").is_visible() or page.locator(".dk-menu button[data-act]").count() != 5:
-        failures.append((f"menu-{scheme}", "expected .dk-menu with 5 action buttons"))
+    page.wait_for_timeout(160)
+    if not page.locator(".dk-menu").is_visible() or page.locator(".dk-menu button[data-act]").count() != 6:
+        failures.append((f"menu-{scheme}", f"expected .dk-menu with 6 actions, got {page.locator('.dk-menu button[data-act]').count()}"))
     page.screenshot(path=str(out_dir / f"vpsdock-menu-{scheme}.png"))
     print(f"CAPTURED: vpsdock-menu-{scheme}.png (errors={len(errs)})")
-
     for e in errs:
-        print("  ERR:", e)
         failures.append((f"dock-{scheme}", e))
+    ctx.close()
+
+    # --- C. 6 hosts: compact 4-row scroll viewport ---
+    ctx = browser.new_context(viewport={"width": 320, "height": 340}, color_scheme=scheme, device_scale_factor=2)
+    page = ctx.new_page()
+    errs = []
+    page.on("pageerror", lambda e: errs.append(f"pageerror: {e}"))
+    page.on("console", lambda m: errs.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
+    page.add_init_script(make_dock_mock("six", edge=False))
+    page.goto(base + "/agentisland/vpsdock.html", wait_until="networkidle")
+    page.wait_for_timeout(350)
+    paint_desktop_backdrop(page, scheme)
+    page.evaluate("window.__TAURI_LISTENERS__['dc://vpsdock-pointer']({ payload: true })")
+    page.wait_for_timeout(260)
+    scroll_info = page.evaluate("(() => { const el = document.getElementById('rows'); return { sh: el.scrollHeight, ch: el.clientHeight, count: el.children.length }; })()")
+    if scroll_info["count"] != 6 or scroll_info["sh"] <= scroll_info["ch"]:
+        failures.append((f"scroll-{scheme}", f"expected 6 rows to scroll inside 4-row cap, got {scroll_info}"))
+    page.locator("#rows").hover()
+    page.wait_for_timeout(120)
+    page.screenshot(path=str(out_dir / f"vpsdock-scroll6-{scheme}.png"))
+    print(f"CAPTURED: vpsdock-scroll6-{scheme}.png (rows={scroll_info}, errors={len(errs)})")
+    for e in errs:
+        failures.append((f"scroll-{scheme}", e))
+    ctx.close()
+
+    # --- D. Edge-tucked 4px #strip ---
+    ctx = browser.new_context(viewport={"width": 120, "height": 200}, color_scheme=scheme, device_scale_factor=2)
+    page = ctx.new_page()
+    page.add_init_script(make_dock_mock("four", edge=True))
+    page.goto(base + "/agentisland/vpsdock.html", wait_until="networkidle")
+    page.wait_for_timeout(350)
+    if not page.locator("#strip").is_visible() or page.locator("#strip .dk-seg").count() != 4:
+        failures.append((f"tucked-{scheme}", "expected 4px #strip with 4 .dk-seg bars"))
     ctx.close()
 
 
@@ -245,7 +371,6 @@ def verify_settings_switch(browser, base, scheme, out_dir, failures):
     page.goto(base + "/settings.html", wait_until="networkidle")
     page.wait_for_timeout(350)
     page.evaluate(f"document.documentElement.dataset.theme = '{scheme}'; document.body.classList.add('solid');")
-    # Switch to Accounts tab where #ai-vps-dock lives
     acc_tab = page.locator('[data-tab="accounts"], .row[data-p="accounts"], #nav-accounts').first
     if acc_tab.count() > 0:
         acc_tab.click()
@@ -259,7 +384,6 @@ def verify_settings_switch(browser, base, scheme, out_dir, failures):
         page.locator("#ai-vps").screenshot(path=str(out_dir / f"settings-vps-dock-{scheme}.png"))
         print(f"CAPTURED: settings-vps-dock-{scheme}.png (errors={len(errs)})")
     for e in errs:
-        print("  ERR:", e)
         failures.append((f"settings-{scheme}", e))
     ctx.close()
 
