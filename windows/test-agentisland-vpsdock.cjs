@@ -9,52 +9,43 @@ const hosts = [{ alias: 'cn' }, { alias: 'sg' }, { alias: 'jp' }, { alias: 'us' 
 const look = (over) => ({ at: NOW - 60_000, data: { alias: 'x', load: [0.42, 0.3, 0.2], mem: { total_kb: 4000, used_kb: 2600 }, disk: { total_kb: 100, used_kb: 76 }, procs: [], ...over } });
 
 test('rows follow the stars, skipping VPSes gone from the config', () => {
-  const rows = D.dockRows(['sg', 'gone', 'cn'], hosts, {}, {}, [], {}, NOW);
+  const rows = D.dockRows(['sg', 'gone', 'cn'], hosts, {}, {});
   assert.deepEqual(rows.map(r => r.alias), ['sg', 'cn'], 'star order, not config order');
   assert.ok(rows.every(r => r.starred));
 });
 
 test('with nothing starred the dock shows every VPS, so it is useful before any setup', () => {
   for (const none of [[], null, ['gone']]) {
-    const rows = D.dockRows(none, hosts, {}, {}, [], {}, NOW);
+    const rows = D.dockRows(none, hosts, {}, {});
     assert.deepEqual(rows.map(r => r.alias), ['cn', 'sg', 'jp', 'us'], 'config order');
     assert.ok(rows.every(r => !r.starred));
   }
-  assert.deepEqual(D.dueLooks(D.dockRows([], hosts, {}, {}, [], {}, NOW), NOW), [], 'no ssh look for a VPS nobody starred');
+  assert.deepEqual(D.dueLooks(D.dockRows([], hosts, {}, {}), NOW), [], 'no ssh look for a VPS nobody starred');
 });
 
-test('a row reads reachability, the last look and this app\'s chats', () => {
+test('a row reads reachability and the last look', () => {
   const reach = { cn: { state: 'up', ms: 35 }, sg: { state: 'down' }, jp: { state: 'up', ms: 80 }, us: { state: 'unknown' } };
   const views = {
     cn: look({ procs: [{ kind: 'codex' }, { kind: 'claude' }, { kind: 't3' }] }),
     jp: { at: NOW - 1000, error: 'Permission denied (publickey)' },
   };
-  const chats = [
-    { id: 'c1', title: '修复登录', busy: true, spec: { host: 'cn' } },
-    { id: 'c2', title: '写文档', busy: false, spec: { host: 'us' } },
-    { id: 'c3', title: '旧任务', busy: false, spec: { host: 'us' } },
-  ];
-  const ended = { c2: { ok: false, at: NOW - 5 * 60_000 }, c3: { ok: true, at: NOW - 2 * 3600_000 } };
-  const [cn, sg, jp, us] = D.dockRows(['cn', 'sg', 'jp', 'us'], hosts, reach, views, chats, ended, NOW);
+  const [cn, sg, jp, us] = D.dockRows(['cn', 'sg', 'jp', 'us'], hosts, reach, views);
 
-  assert.deepEqual([cn.state, cn.ms, cn.facts, cn.agents, cn.running], ['up', 35, { load: 0.42, mem: 65, disk: 76 }, 2, 1], 't3 serve is not counted as an agent');
-  assert.deepEqual(cn.last, { state: 'run', title: '修复登录' });
+  assert.deepEqual([cn.state, cn.ms, cn.facts, cn.agents], ['up', 35, { load: 0.42, mem: 65, disk: 76 }, 2], 't3 serve is not counted as an agent');
   assert.equal(D.badge(cn), '2');
   assert.equal(D.factsText(cn.facts), '负载 0.42 · 内存 65% · 盘 76%');
-  assert.equal(D.lastText(cn, NOW), '运行中：修复登录');
+  assert.equal(D.lastText(cn), '2 个 AI 在运行');
 
-  assert.deepEqual([sg.state, sg.facts, sg.last, D.badge(sg)], ['down', null, null, ''], 'offline, never looked at');
+  assert.deepEqual([sg.state, sg.facts, D.badge(sg), D.lastText(sg)], ['down', null, '', ''], 'offline, never looked at');
   assert.equal(jp.state, 'err', 'the port answers but the look failed');
   assert.match(jp.error, /publickey/);
 
   assert.equal(us.state, 'unknown');
-  assert.deepEqual(us.last, { state: 'bad', title: '写文档', at: NOW - 5 * 60_000 }, 'the recent outcome; the old one is past');
-  assert.equal(D.lastText(us, NOW), '✗ 写文档 · 5 分钟前');
 });
 
-test('a look tells how many agents run when no chat of ours does', () => {
-  const [r] = D.dockRows(['cn'], hosts, {}, { cn: look({ procs: [{ kind: 'claude' }] }) }, [], {}, NOW);
-  assert.equal(D.lastText(r, NOW), '1 个 AI 在运行');
+test('a look tells how many agents run there', () => {
+  const [r] = D.dockRows(['cn'], hosts, {}, { cn: look({ procs: [{ kind: 'claude' }] }) });
+  assert.equal(D.lastText(r), '1 个 AI 在运行');
   assert.equal(D.badge(r), '1');
 });
 
@@ -73,9 +64,7 @@ test('looks fall due every five minutes, never for an offline VPS', () => {
 test('small texts', () => {
   assert.equal(D.factsText(null), '');
   assert.equal(D.factsText({ load: null, mem: 10, disk: null }), '内存 10%');
-  assert.equal(D.ago(NOW - 30_000, NOW), '刚刚');
-  assert.equal(D.ago(NOW - 3 * 3600_000, NOW), '3 小时前');
-  assert.equal(D.lastText({ last: null, agents: 0 }, NOW), '');
+  assert.equal(D.lastText({ agents: 0 }), '');
 });
 
 test('the dock tucks into its edge strip only when kept to an edge and nothing holds it out', () => {
@@ -111,7 +100,7 @@ test('add / edit errors read in Chinese', () => {
 test('a tunnel-only VPS in the dock is marked and never looked at', () => {
   const hosts = [{ alias: 'tun', tunnel_only: true }, { alias: 'box' }];
   const reach = { tun: { state: 'up', ms: 20 }, box: { state: 'up', ms: 30 } };
-  const rows = D.dockRows(['tun', 'box'], hosts, reach, {}, [], {}, 0);
+  const rows = D.dockRows(['tun', 'box'], hosts, reach, {});
   assert.deepEqual(rows.map(r => [r.alias, r.tunnel]), [['tun', true], ['box', false]]);
   assert.deepEqual(D.dueLooks(rows, 0), ['box'], 'no ssh login that would only wait out its timeout');
   assert.match(D.zhVps('tun is tunnel-only (SessionType none): it runs no commands'), /只用来开隧道/);

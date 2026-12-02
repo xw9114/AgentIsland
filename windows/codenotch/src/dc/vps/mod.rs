@@ -1,14 +1,10 @@
-//! VPS management: the VPS folder (an OpenSSH config plus keys), folder listings, transfers, and
-//! the AI agents that run there. See docs/agentisland/vps-agents.md.
+//! VPS management: the VPS folder (an OpenSSH config plus keys), folder listings, transfers, what
+//! runs there, and t3code on it. See docs/agentisland/vps-agents.md.
 
-pub mod agents;
-pub mod chat;
 pub mod files;
 pub mod ops;
-pub mod runner;
 pub mod shell;
 pub mod snapshot;
-pub mod store;
 pub mod sshconfig;
 pub mod t3;
 pub mod transfer;
@@ -462,61 +458,3 @@ mod reach_live {
         assert!(t.elapsed() < std::time::Duration::from_secs(15), "checks run in parallel");
     }
 }
-
-/// Sends each (host, run id) its stop command, all at once, waiting `STOP_WAIT` at most.
-pub fn stop_runs(config: &Path, runs: Vec<(String, String)>) {
-    const STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(6);
-    let handles: Vec<_> = runs
-        .into_iter()
-        .filter_map(|(host, run_id)| {
-            let stop = agents::stop_command(&run_id).ok()?;
-            let args = ssh_args(config, &host, &stop);
-            Some(std::thread::spawn(move || {
-                let _ = run(&ssh_exe(), &args, None, STOP_WAIT);
-            }))
-        })
-        .collect();
-    for h in handles {
-        let _ = h.join();
-    }
-}
-
-/// The quit path against a real VPS: `AGENTISLAND_LIVE_VPS=<alias> cargo test -- --ignored live_quit`.
-/// A stand-in agent (records its pid where a real run would, then sleeps) runs under a Chat whose
-/// runner ignores cancel, as if the app had gone; `stop_runs` with the chat's active run must end it.
-#[cfg(test)]
-mod quit_live {
-    use super::*;
-    use crate::dc::vps::agents::{Ev, RunSpec};
-    use crate::dc::vps::chat::{Chat, ChatSpec, Emit, Member, Mode, Runner};
-    use std::sync::atomic::AtomicBool;
-    use std::sync::Arc;
-
-    struct Deaf(PathBuf);
-    impl Runner for Deaf {
-        fn run(&self, host: &str, spec: &RunSpec, _p: &str, _e: &mut dyn FnMut(Ev), _c: &AtomicBool) -> Result<(), String> {
-            let script = format!("echo $$ > {}; exec sleep 64", agents::pid_file(&spec.run_id));
-            let _ = run(&ssh_exe(), &ssh_args(&self.0, host, &format!("sh -c {}", shell::sq(&script))), None, std::time::Duration::from_secs(80));
-            Ok(())
-        }
-    }
-
-    #[test]
-    #[ignore]
-    fn live_quit_stops_the_agent_on_the_vps() {
-        let Ok(alias) = std::env::var("AGENTISLAND_LIVE_VPS") else { return };
-        let config = config_file(&vps_dir(None));
-        let spec = ChatSpec { host: alias.clone(), cwd: "/tmp".into(), files: vec![], access: agents::Access::ReadOnly, members: vec![Member { kind: agents::AgentKind::Claude, role: String::new() }], mode: Mode::Single, max_rounds: 1, review: false };
-        let chat = Arc::new(Chat::new(format!("c{:x}", std::process::id()), spec));
-        let (c2, cfg2) = (chat.clone(), config.clone());
-        let emit: Emit = Arc::new(|_| {});
-        std::thread::spawn(move || { let _ = c2.send(&Deaf(cfg2), &emit, "x"); });
-        std::thread::sleep(std::time::Duration::from_secs(6));
-        let active = chat.active_run().expect("a run is active");
-        stop_runs(&config, vec![active.clone()]);
-        let check = format!("sh -c {}", shell::sq(&format!("[ -e {} ] && echo pidfile; pgrep -f 'slee[p] 64' >/dev/null && echo alive; true", agents::pid_file(&active.1))));
-        let o = run(&ssh_exe(), &ssh_args(&config, &alias, &check), None, std::time::Duration::from_secs(25)).unwrap();
-        assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "", "left behind on the VPS");
-    }
-}
-

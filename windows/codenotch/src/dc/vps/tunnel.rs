@@ -3,9 +3,14 @@
 //! machine's proxy), and git on the VPS is told, through its environment, to use it for
 //! https://github.com/ only. Nothing is installed or written on the VPS; everything else there
 //! (package mirrors, the model API) goes out directly as before. See docs/agentisland/vps-agents.md 4.7.
+//!
+//! On hold (2026-12-02): the console's chats it served are gone, and t3code, which took their
+//! place, does not carry it yet. The forward and the git wrapping are kept, tested, for moving it
+//! onto t3's tunnel; until then only the setting and the system proxy reading are in use.
 
 /// What git uses the forward for. Release downloads and raw files live on other hosts and stay
 /// direct: the tunnel is meant to carry a few git requests, not bulk traffic.
+#[allow(dead_code)] // on hold for t3 (see the top)
 pub const GITHUB: &str = "https://github.com/";
 
 /// A loopback proxy from the system proxy setting: `127.0.0.1:7897`, `localhost:7897`, or the
@@ -52,17 +57,20 @@ pub fn system_proxy_port() -> Option<u16> {
 }
 
 /// ssh options for the forward: the VPS's loopback `remote` reaches this machine's loopback `local`.
+#[allow(dead_code)] // on hold for t3 (see the top)
 pub fn forward_args(remote: u16, local: u16) -> Vec<String> {
     vec!["-R".into(), format!("127.0.0.1:{remote}:127.0.0.1:{local}")]
 }
 
 /// The remote command with git sent through the forward for GitHub only (git ≥ 2.31 reads config
 /// from the environment; an older git just goes direct).
+#[allow(dead_code)] // on hold for t3 (see the top)
 pub fn wrap(remote_cmd: &str, remote_port: u16) -> String {
     format!("env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.{GITHUB}.proxy GIT_CONFIG_VALUE_0=http://127.0.0.1:{remote_port} {remote_cmd}")
 }
 
 /// A port on the VPS for one run's forward, so two runs on one VPS do not fight over it.
+#[allow(dead_code)] // on hold for t3 (see the top)
 pub fn pick_remote_port() -> u16 {
     use ring::rand::SecureRandom;
     let mut b = [0u8; 2];

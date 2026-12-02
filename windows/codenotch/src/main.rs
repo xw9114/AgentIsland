@@ -1019,10 +1019,6 @@ fn log_js(msg: String) {
 
 #[tauri::command]
 fn focus_session(app: AppHandle, id: String) -> bool {
-    // [agentisland] an agent on a VPS: its chat in the console
-    if dc::vps_commands::focus_vps_session(&app, &id) {
-        return true;
-    }
     let ppid = {
         let st = app.state::<AppState>();
         let store = st.store.lock().unwrap();
@@ -2444,21 +2440,11 @@ fn main() {
             dc::vps_commands::dc_transfer_start,
             dc::vps_commands::dc_transfer_list,
             dc::vps_commands::dc_transfer_cancel,
-            dc::vps_commands::dc_chat_start,
-            dc::vps_commands::dc_chat_send,
-            dc::vps_commands::dc_chat_stop,
-            dc::vps_commands::dc_chat_gate,
             dc::t3_commands::dc_t3_open,
             dc::t3_commands::dc_t3_status,
             dc::t3_commands::dc_t3_connect,
             dc::t3_commands::dc_t3_fold,
             dc::t3_commands::dc_t3_install,
-            dc::vps_commands::dc_chat_close,
-            dc::vps_commands::dc_chat_roles,
-            dc::vps_commands::dc_chat_list,
-            dc::vps_commands::dc_chat_events,
-            dc::vps_commands::dc_chat_delete,
-            dc::vps_commands::dc_chat_focus_take,
             dc::vps_commands::dc_vps_terminal,
             dc::vps_commands::dc_vps_install_key,
             dc::vps_commands::dc_fs_mkdir,
@@ -2550,10 +2536,9 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("AgentIsland failed to start")
-        // [agentisland] quitting stops agents still running on a VPS
-        .run(|app, event| {
+        // [agentisland] quitting closes the tunnels to t3 on the VPSes
+        .run(|_app, event| {
             if let tauri::RunEvent::Exit = event {
-                dc::vps_commands::stop_all_on_exit(app);
                 dc::t3_commands::close_tunnels();
             }
         });

@@ -1,5 +1,5 @@
 //! One look at a VPS when it is picked: the machine, the agent CLIs it has, and the agents running
-//! on it right now (ours, the user's own, and t3's server). One ssh connection, because some VPSes
+//! on it right now (the user's own, t3's agents, and t3's server). One ssh connection, because some VPSes
 //! limit how many arrive in a short time (see docs/agentisland/vps-agents.md, 4.5).
 
 use super::shell::{login, run, ssh_args, ssh_exe};
@@ -54,27 +54,13 @@ pub struct AgentProc {
     /// Working directory; empty when not readable (another user's process).
     pub cwd: String,
     pub cmd: String,
-    /// Our run (`<chat id>t<turn>`) when one of our chats started it.
-    pub run: Option<String>,
-    /// That chat's id, for the console to open it.
-    pub chat: Option<String>,
     /// t3's server only: the port it listens on.
     pub port: Option<u16>,
-}
-
-impl AgentProc {
-    /// The console chat this process belongs to, if ours.
-    pub fn chat_id(&self) -> Option<&str> {
-        let run = self.run.as_deref()?;
-        let (chat, turn) = run.rsplit_once('t')?;
-        (!chat.is_empty() && turn.chars().all(|c| c.is_ascii_digit())).then_some(chat)
-    }
 }
 
 /// The remote script. Prints tab-separated lines (`key\tvalues…`); every probe is optional, so a
 /// box without /proc, `timeout` or `ps -o etimes` still answers with what it has.
 pub fn script() -> String {
-    let stem = agentisland_brand::PROCESS_STEM;
     let clis = CLIS.join(" ");
     format!(
         r#"printf 'sys\t%s\n' "$(uname -srm 2>/dev/null)"
@@ -91,11 +77,6 @@ for a in {clis}; do
 done
 ps -eo pid=,etimes=,args= 2>/dev/null | grep -E 'claude|codex|gemini|t3' | while read -r pid et args; do
   printf 'proc\t%s\t%s\t%s\t%s\n' "$pid" "$et" "$(readlink "/proc/$pid/cwd" 2>/dev/null)" "$args"
-done
-for f in /tmp/{stem}-*.pid; do
-  [ -r "$f" ] || continue
-  n=${{f##*/{stem}-}}
-  printf 'ours\t%s\t%s\t%s\n' "${{n%.pid}}" "$(cat "$f" 2>/dev/null)" "$(( $(date +%s) - $(stat -c %Y "$f" 2>/dev/null || date +%s) ))"
 done
 true
 "#
@@ -117,8 +98,6 @@ pub fn take(dir: &Path, alias: &str) -> Result<Snapshot, String> {
 
 pub fn parse(out: &str) -> Snapshot {
     let mut s = Snapshot::default();
-    // (run, pid, age of its pid file in seconds when known)
-    let mut ours: Vec<(String, u32, Option<u64>)> = Vec::new();
     for line in out.lines() {
         let line = line.trim_end_matches('\r');
         let Some((key, rest)) = line.split_once('\t') else { continue };
@@ -158,26 +137,11 @@ pub fn parse(out: &str) -> Snapshot {
                     elapsed_s: et.trim().parse().unwrap_or(0),
                     cwd: clip(cwd.trim(), 300),
                     cmd: clip(cmd.trim(), MAX_CMD),
-                    run: None,
-                    chat: None,
                     port,
                 });
             }
-            "ours" => {
-                let mut f = rest.split('\t');
-                let (run, pid) = (f.next().unwrap_or(""), f.next().unwrap_or(""));
-                let age = f.next().and_then(|a| a.trim().parse().ok());
-                if let Ok(pid) = pid.trim().parse() {
-                    ours.push((run.trim().to_string(), pid, age));
-                }
-            }
             _ => {}
         }
-    }
-    for p in &mut s.procs {
-        // A file older than its process is a leftover whose pid someone else has taken since
-        p.run = ours.iter().find(|(_, pid, age)| *pid == p.pid && age.is_none_or(|a| p.elapsed_s <= a + 5)).map(|(r, _, _)| r.clone());
-        p.chat = p.chat_id().map(str::to_string);
     }
     s
 }
@@ -257,10 +221,7 @@ proc\t5000\t3600\t\t/home/ubuntu/.t3/runtime/versions/0.1.13/t3 serve --host 127
 proc\t5100\t10\t/home/ubuntu\t/usr/bin/node /usr/lib/node_modules/@google/gemini-cli/dist/index.js --yolo\n\
 proc\t5200\t1\t/home/ubuntu\tgrep -E claude|codex|gemini|t3\n\
 proc\t5300\t1\t/home/ubuntu\tbash -lc printf 'cli' ; for a in claude codex gemini t3\n\
-proc\t5400\t900\t/home/ubuntu\tvim claude.md\n\
-ours\tc0a1b2c3d4e5ft2\t4242\t70\n\
-ours\tcdeadbeef0000t1\t9999\t5\n\
-ours\tcold0t1\t5100\t3\n";
+proc\t5400\t900\t/home/ubuntu\tvim claude.md\n";
 
     #[test]
     fn a_look_is_read_line_by_line() {
@@ -276,18 +237,13 @@ ours\tcold0t1\t5100\t3\n";
     }
 
     #[test]
-    fn only_agents_are_listed_and_ours_name_their_chat() {
+    fn only_agents_are_listed() {
         let s = parse(OUT);
         let kinds: Vec<_> = s.procs.iter().map(|p| (p.pid, p.kind.as_str())).collect();
         assert_eq!(kinds, vec![(4242, "claude"), (5000, "t3"), (5100, "gemini")], "grep, our own script and vim are not agents");
-        assert_eq!(s.procs[0].run.as_deref(), Some("c0a1b2c3d4e5ft2"));
-        assert_eq!(s.procs[0].chat.as_deref(), Some("c0a1b2c3d4e5f"));
         assert_eq!(s.procs[0].cwd, "/home/ubuntu/app");
         assert_eq!(s.procs[1].port, Some(3773));
         assert_eq!(s.procs[1].cwd, "", "another user's cwd is unreadable");
-        assert_eq!(s.procs[2].run, None, "the user's own gemini, though a leftover pid file names its pid");
-        // An old-style line without the age still links
-        assert_eq!(parse("proc\t7\t9\t/w\tcodex exec -\nours\tcab1t1\t7\n").procs[0].chat.as_deref(), Some("cab1"));
     }
 
     #[test]
@@ -322,14 +278,6 @@ ours\tcold0t1\t5100\t3\n";
     }
 
     #[test]
-    fn our_runs_need_a_turn_to_name_a_chat() {
-        let p = |run: &str| AgentProc { pid: 1, kind: "claude".into(), elapsed_s: 0, cwd: String::new(), cmd: String::new(), run: Some(run.into()), chat: None, port: None };
-        assert_eq!(p("cabc123t7").chat_id(), Some("cabc123"));
-        assert_eq!(p("cabc123").chat_id(), None);
-        assert_eq!(p("t3").chat_id(), None);
-    }
-
-    #[test]
     #[ignore = "Connects to a real VPS (read-only: uname, /proc, df, --version, ps); set AGENTISLAND_LIVE_VPS"]
     fn live_snapshot() {
         let alias = std::env::var("AGENTISLAND_LIVE_VPS").expect("set AGENTISLAND_LIVE_VPS=<alias>");
@@ -340,24 +288,23 @@ ours\tcold0t1\t5100\t3\n";
         assert!(s.procs.iter().all(|p| p.kind != "t3" || p.port.is_some()), "a t3 server names its port");
     }
 
-    /// A stand-in agent over real ssh: a `sleep` named `claude` with one of our pid files, as a
-    /// console chat leaves them. It ends itself after 20 s; both are removed right after the look.
+    /// A stand-in agent over real ssh: a `sleep` named `claude`. It ends itself after 20 s and is
+    /// killed right after the look.
     #[test]
-    #[ignore = "Starts a 20 s `sleep` named claude and a pid file in /tmp on a real VPS, then removes both; set AGENTISLAND_LIVE_VPS"]
+    #[ignore = "Starts a 20 s `sleep` named claude in /tmp on a real VPS, then kills it; set AGENTISLAND_LIVE_VPS"]
     fn live_snapshot_sees_an_agent() {
         use super::super::{config_file, vps_dir};
         let alias = std::env::var("AGENTISLAND_LIVE_VPS").expect("set AGENTISLAND_LIVE_VPS=<alias>");
         let dir = vps_dir(None);
-        let pid_file = super::super::agents::pid_file("cfeed01t1");
         let ssh = |cmd: &str| run(&ssh_exe(), &ssh_args(&config_file(&dir), &alias, cmd), None, std::time::Duration::from_secs(20)).unwrap();
         // bash for `exec -a`; the subshell execs, so `$!` is the stand-in itself
-        let o = ssh(&login(&format!("cd /tmp; (exec -a claude sleep 20) </dev/null >/dev/null 2>&1 & echo $! > {pid_file}; cat {pid_file}")));
+        let o = ssh(&login("cd /tmp; (exec -a claude sleep 20) </dev/null >/dev/null 2>&1 & echo $!"));
         let pid: u32 = String::from_utf8_lossy(&o.stdout).trim().parse().expect("the stand-in's pid");
         let s = take(&dir, &alias);
-        ssh(&format!("kill {pid} 2>/dev/null; rm -f {pid_file}; true"));
+        ssh(&format!("kill {pid} 2>/dev/null; true"));
         let s = s.unwrap();
         let p = s.procs.iter().find(|p| p.pid == pid).unwrap_or_else(|| panic!("the stand-in is listed: {:#?}", s.procs));
-        assert_eq!((p.kind.as_str(), p.chat.as_deref(), p.cwd.as_str()), ("claude", Some("cfeed01"), "/tmp"));
+        assert_eq!((p.kind.as_str(), p.cwd.as_str()), ("claude", "/tmp"));
     }
 
     /// The script runs under a real sh and its output parses (skipped where there is no sh).

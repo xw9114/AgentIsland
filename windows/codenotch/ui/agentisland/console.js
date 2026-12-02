@@ -1,5 +1,5 @@
-/* AgentIsland console: VPS list, two file panes (drag to transfer), and agent chats in the folder
- * you are looking at. Pure helpers at the top are exported for node --test
+/* AgentIsland console: VPS list, two file panes (drag to transfer), and a card of the picked VPS
+ * (the AI work itself happens in t3code's window). Pure helpers at the top are exported for node --test
  * (test-agentisland-console.cjs); the UI below only runs inside the app.
  */
 (function () {
@@ -51,168 +51,11 @@
     return out;
   }
 
-  const COLORS = ['#D97757', '#10A37F', '#4285F4', '#B45CFF', '#E8B10E', '#00A3C4'];
-  function memberColor(i) { return COLORS[((i % COLORS.length) + COLORS.length) % COLORS.length]; }
-
   const AGENTS = {
     claude: { label: 'Claude Code', install: 'npm i -g @anthropic-ai/claude-code' },
     codex: { label: 'Codex', install: 'npm i -g @openai/codex' },
     gemini: { label: 'Gemini CLI', install: 'npm i -g @google/gemini-cli' },
   };
-
-  /** Folds one dc://chat event into the transcript model {blocks, running, end}. Pure. */
-  function reduceChat(state, e) {
-    const s = state || { blocks: [], running: false, end: null };
-    const blocks = s.blocks.slice();
-    const turnAt = turn => { for (let i = blocks.length - 1; i >= 0; i--) if (blocks[i].kind === 'turn' && blocks[i].turn === turn) return i; return -1; };
-    switch (e && e.kind) {
-      case 'user':
-        blocks.push({ kind: 'user', text: e.text });
-        return { blocks, running: true, end: null };
-      case 'turn_start':
-        // `at`: when the console heard it (the backend sends no clock), for the running timer
-        blocks.push({ kind: 'turn', turn: e.turn, member: e.member, label: e.label, stage: e.stage || '', items: [], ok: null, meta: null, at: e.at || 0 });
-        return Object.assign({}, s, { blocks, gate: null });
-      case 'gate':
-        // A pipeline waiting for the user between two stages
-        return Object.assign({}, s, { blocks, gate: { stage: e.stage, done: e.done || '', next: e.next || '' } });
-      case 'event': {
-        const i = turnAt(e.turn);
-        if (i < 0 || !e.ev) return s;
-        const t = Object.assign({}, blocks[i], { items: blocks[i].items.slice() });
-        const items = t.items;
-        const last = items[items.length - 1];
-        const ev = e.ev;
-        if (ev.type === 'text') {
-          if (ev.delta && last && last.type === 'text') items[items.length - 1] = Object.assign({}, last, { text: last.text + ev.text });
-          else items.push({ type: 'text', text: ev.text });
-        } else if (ev.type === 'tool') {
-          items.push({ type: 'tool', name: ev.name, detail: ev.detail, result: null });
-        } else if (ev.type === 'tool_result') {
-          let j = items.length - 1;
-          while (j >= 0 && !(items[j].type === 'tool' && items[j].result === null)) j--;
-          if (j >= 0) items[j] = Object.assign({}, items[j], { result: { ok: ev.ok, text: ev.text } });
-          else items.push({ type: 'tool', name: '?', detail: '', result: { ok: ev.ok, text: ev.text } });
-        } else if (ev.type === 'error') {
-          items.push({ type: 'error', text: ev.message });
-        } else if (ev.type === 'done') {
-          t.meta = { ok: ev.ok, cost: ev.cost_usd, ms: ev.duration_ms };
-        } else {
-          return s; // session ids are the backend's business
-        }
-        blocks[i] = t;
-        return Object.assign({}, s, { blocks });
-      }
-      case 'turn_end': {
-        const i = turnAt(e.turn);
-        if (i >= 0) blocks[i] = Object.assign({}, blocks[i], { ok: e.ok });
-        return Object.assign({}, s, { blocks });
-      }
-      case 'chat_end':
-        return Object.assign({}, s, { blocks, running: false, gate: null, end: { ok: e.ok, reason: e.reason } });
-      default:
-        return s;
-    }
-  }
-
-  const REASONS = [
-    [/^done$/, '完成'], [/^failed$/, '失败'], [/^stopped$/, '已停止'], [/^pipeline complete$/, '流水线全部完成'],
-    [/^stage (\d+) \((.+)\) failed$/, '第 $1 环节（$2）失败，流水线已停止'],
-    [/^everyone marked \[DONE\] in round (\d+)$/, '第 $1 轮所有 AI 都表示完成'],
-    [/^reached the round limit \((\d+)\)$/, '已达到轮数上限（$1 轮）'],
-    [/^(.+) failed in round (\d+)$/, '$1 在第 $2 轮失败'],
-    [/^held after stage (\d+)$/, '第 $1 环节后按你的决定停下'],
-    [/^(.+) failed$/, '$1 失败'],
-  ];
-  function reasonText(r) {
-    for (const [re, to] of REASONS) if (re.test(r)) return String(r).replace(re, to);
-    return String(r || '');
-  }
-
-  function metaText(meta) {
-    if (!meta) return '';
-    const parts = [];
-    if (Number.isFinite(meta.ms)) parts.push((meta.ms / 1000).toFixed(1) + 's');
-    if (Number.isFinite(meta.cost)) parts.push('$' + meta.cost.toFixed(3));
-    return parts.join(' · ');
-  }
-
-  /** The chat spec the backend wants, from what the panel shows. */
-  function chatSpec(sel) {
-    const kinds = sel.agents || [];
-    const mode = kinds.length <= 1 ? 'single' : (sel.mode === 'roundtable' ? 'roundtable' : 'pipeline');
-    return {
-      host: sel.host, cwd: sel.cwd, files: (sel.files || []).slice(0, 50), access: sel.access || 'edit',
-      members: kinds.map((k, i) => ({ kind: k, role: mode === 'pipeline' ? String((sel.roles || [])[i] || '') : '' })),
-      mode, max_rounds: Math.min(6, Math.max(1, Number(sel.rounds) || 3)),
-      review: mode === 'pipeline' && !!sel.review,
-    };
-  }
-
-  const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-  function escHtml(t) { return String(t).replace(/[&<>"']/g, c => ESC[c]); }
-
-  /** Inline markdown on already-escaped text: `code`, **bold**, *italic*. Links stay text. */
-  function inlineMd(escaped) {
-    const parts = escaped.split(/(`[^`\n]+`)/g);
-    return parts.map((p, i) => i % 2
-      ? '<code>' + p.slice(1, -1) + '</code>'
-      : p.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*\w])\*(\S(?:[^*\n]*\S)?)\*(?!\w)/g, '$1<i>$2</i>')).join('');
-  }
-
-  /**
-   * The markdown agents write, as safe HTML: everything is escaped first, then a small subset is
-   * turned back into tags (fenced code, headings, lists, quotes, paragraphs, inline code/bold).
-   */
-  function renderMarkdown(text) {
-    const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
-    const out = [];
-    let i = 0;
-    let para = [];
-    const flush = () => { if (para.length) { out.push('<p>' + para.map(l => inlineMd(escHtml(l))).join('<br>') + '</p>'); para = []; } };
-    while (i < lines.length) {
-      const line = lines[i];
-      const fence = /^\s*```\s*([\w+-]*)\s*$/.exec(line);
-      if (fence) {
-        flush();
-        const body = [];
-        i++;
-        while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) body.push(lines[i++]);
-        i++; // closing fence (or end of a still-streaming block)
-        out.push('<pre class="code"' + (fence[1] ? ' data-lang="' + escHtml(fence[1]) + '"' : '') + '><code>' + escHtml(body.join('\n')) + '</code></pre>');
-        continue;
-      }
-      const h = /^(#{1,4})\s+(.+)$/.exec(line);
-      if (h) { flush(); out.push('<h' + (h[1].length + 2) + '>' + inlineMd(escHtml(h[2])) + '</h' + (h[1].length + 2) + '>'); i++; continue; }
-      const li = /^\s*([-*+]|\d+[.)])\s+/.exec(line);
-      if (li) {
-        flush();
-        const ordered = /\d/.test(li[1]);
-        const items = [];
-        while (i < lines.length) {
-          const m = /^\s*([-*+]|\d+[.)])\s+(.*)$/.exec(lines[i]);
-          if (!m || /\d/.test(m[1]) !== ordered) break;
-          items.push('<li>' + inlineMd(escHtml(m[2])) + '</li>');
-          i++;
-        }
-        out.push((ordered ? '<ol>' : '<ul>') + items.join('') + (ordered ? '</ol>' : '</ul>'));
-        continue;
-      }
-      if (/^\s*>\s?/.test(line)) {
-        flush();
-        const q = [];
-        while (i < lines.length && /^\s*>\s?/.test(lines[i])) q.push(lines[i++].replace(/^\s*>\s?/, ''));
-        out.push('<blockquote>' + q.map(l => inlineMd(escHtml(l))).join('<br>') + '</blockquote>');
-        continue;
-      }
-      if (/^\s*([-*_])\1{2,}\s*$/.test(line)) { flush(); out.push('<hr>'); i++; continue; }
-      if (!line.trim()) { flush(); i++; continue; }
-      para.push(line);
-      i++;
-    }
-    flush();
-    return out.join('');
-  }
 
   /** The backend speaks English; the console speaks Chinese. Unknown messages pass through. */
   const ZH_ERRORS = [
@@ -224,23 +67,11 @@
     [/^(.+) already exists; pick it as an existing key$/, '$1 已存在，请在「密钥」里选择使用已有的'],
     [/^(.+) already exists$/, '$1 已存在'],
     [/^timed out after (\d+)s$/, '$1 秒内没有响应'],
-    [/^at most (\d+) agents$/, '最多选择 $1 个 AI'],
-    [/^still running$/, '还在运行中，请等它结束或先停止'],
-    [/^stopped$/, '已停止'],
-    [/^not waiting for you$/, '它现在没有在等你确认'],
-    [/^empty message$/, '消息是空的'],
-    [/^message too long$/, '消息太长了'],
-    [/^pick at least one agent$/, '请至少选择一个 AI'],
-    [/^a group needs at least two agents$/, '群聊至少需要两个 AI'],
-    [/^a single chat has one agent$/, '单聊只能选一个 AI'],
-    [/^pick a folder on a VPS$/, '请先在 VPS 上打开一个文件夹'],
-    [/^at most 50 focus files$/, '重点文件最多 50 个'],
     [/^both sides are this machine: use Explorer$/, '两边都是本机，请用资源管理器'],
     [/^cannot copy a folder into itself$/, '不能把文件夹复制到它自己里面'],
     [/^it is already in that folder$/, '它已经在这个文件夹里了'],
     [/^paths may not start with '-'$/, "路径不能以 '-' 开头"],
     [/^both sides need a path$/, '源和目标都需要路径'],
-    [/^no such chat$/, '这个对话已经关闭'],
     [/^name: 1–40.*$/, '名称：1–40 个字母、数字或 . _ -'],
     [/^name: pick a file or folder name$/, '请输入文件或文件夹名'],
     [/^name: no slashes.*$/, '名字里不能有斜杠或换行，最长 255 字节'],
@@ -261,7 +92,6 @@
     [/^.*Connection closed by .*$/, '连接被对方关闭（机器离线、sshd 拒绝或网络中断）：$&'],
     [/^.*No route to host.*$/, '网络不通（机器离线或不在同一网络）：$&'],
     [/^.*(?:Connection timed out|Operation timed out).*$/, '连接超时：$&'],
-    [/^.*(?:root\/sudo privileges|as root).*$/i, '这个 AI 在 root 用户下拒绝「完全放行」，请改用「可改文件」或换成非 root 用户：$&'],
     [/^.*Host key verification failed.*$/, '主机密钥校验失败（VPS 可能重装过，需要清理 known_hosts）：$&'],
   ];
   function zhError(msg) {
@@ -279,72 +109,6 @@
     return Math.floor(t / 3600) + 'h' + String(Math.floor(t / 60) % 60).padStart(2, '0') + 'm';
   }
 
-  const MAX_MEMBERS = 6;
-  /** Display names as the backend gives them: "Codex #1", "Codex #2" when a CLI appears twice. */
-  function memberLabels(kinds) {
-    return kinds.map((k, i) => {
-      const label = AGENTS[k] ? AGENTS[k].label : k;
-      const same = kinds.filter(x => x === k).length;
-      return same > 1 ? `${label} #${kinds.slice(0, i + 1).filter(x => x === k).length}` : label;
-    });
-  }
-
-  const MENTION_SEP = /[\s，,：:、]/;
-  /**
-   * The group member a message names first ("@Codex 修测试"), as chat.rs `addressed` reads it:
-   * {member, label, rest}, or null when it goes to the whole group.
-   */
-  function addressedTo(kinds, text) {
-    const m = /^\s*[@＠]/.exec(String(text || ''));
-    if (!m || !kinds || kinds.length < 2) return null;
-    const body = String(text).slice(m[0].length);
-    const labels = memberLabels(kinds);
-    const names = [];
-    kinds.forEach((k, i) => {
-      names.push([labels[i], i], [labels[i].replace(/ /g, ''), i]);
-      const twins = kinds.map((x, j) => (x === k ? j : -1)).filter(j => j >= 0);
-      if (twins.length === 1) names.push([k, i], [(AGENTS[k] ? AGENTS[k].label : k).split(' ')[0], i]);
-      else { const n = twins.indexOf(i) + 1; names.push([`${k}#${n}`, i], [`${k}${n}`, i]); }
-    });
-    names.sort((a, b) => b[0].length - a[0].length);
-    for (const [name, i] of names) {
-      if (!name || body.slice(0, name.length).toLowerCase() !== name.toLowerCase()) continue;
-      const after = body.slice(name.length);
-      if (after && !MENTION_SEP.test(after[0])) continue;
-      const rest = after.replace(/^[\s，,：:、]+/, '').trim();
-      return rest ? { member: i, label: labels[i], rest } : null;
-    }
-    return null;
-  }
-
-  /** Members whose name starts with what follows "@" (case and spaces ignored). */
-  function mentionMatches(kinds, typed) {
-    const q = String(typed || '').toLowerCase().replace(/\s+/g, '');
-    return memberLabels(kinds || []).map((label, i) => ({ member: i, label, kind: kinds[i] }))
-      .filter(m => !q || m.label.toLowerCase().replace(/\s+/g, '').startsWith(q) || m.kind.startsWith(q));
-  }
-
-  /** The message addressed to `label` instead: an earlier "@someone" at its start is replaced. */
-  function withMention(text, label, labels) {
-    let body = String(text || '').replace(/^\s+/, '');
-    if (/^[@＠]/.test(body)) {
-      const after = body.slice(1);
-      const hit = (labels || []).slice().sort((a, b) => b.length - a.length).find(l => after.toLowerCase().startsWith(l.toLowerCase()));
-      if (hit) body = after.slice(hit.length).replace(/^[\s，,：:、]+/, '');
-    }
-    return `@${label} ` + body;
-  }
-
-  /** Each member's latest turn: 'run', 'ok', 'bad' or '' (has not spoken yet). */
-  function memberStates(state, n) {
-    const out = Array(n).fill('');
-    for (const b of (state && state.blocks) || []) {
-      if (b.kind !== 'turn' || !(b.member >= 0 && b.member < n)) continue;
-      out[b.member] = b.ok === null ? (state.running ? 'run' : '') : (b.ok ? 'ok' : 'bad');
-    }
-    return out;
-  }
-
   /** Whether a finished copy landed in the folder a pane shows (so that pane reloads). */
   function jobLandsIn(job, host, dir) {
     if (!job || typeof job.to !== 'string' || dir == null) return false;
@@ -354,34 +118,6 @@
     }
     if (/^[A-Za-z]:/.test(job.to) === false) return false;
     return job.to.replace(/[\\/]+$/, '').toLowerCase() === String(dir).replace(/[\\/]+$/, '').toLowerCase();
-  }
-
-  /** Total cost and time of the turns so far (only what the CLIs reported). */
-  function chatTotals(state) {
-    let cost = 0; let ms = 0; let costs = 0;
-    for (const b of (state && state.blocks) || []) {
-      if (b.kind !== 'turn' || !b.meta) continue;
-      if (Number.isFinite(b.meta.cost)) { cost += b.meta.cost; costs++; }
-      if (Number.isFinite(b.meta.ms)) ms += b.meta.ms;
-    }
-    return { cost: costs ? cost : null, ms };
-  }
-
-  /** The conversation as Markdown, for the clipboard. */
-  function transcriptMarkdown(state, spec) {
-    const out = [];
-    if (spec) out.push(`# ${spec.host}:${spec.cwd}`, '', `模式：${{ single: '单聊', pipeline: '分工', roundtable: '一起做' }[spec.mode] || spec.mode}`, '');
-    for (const b of (state && state.blocks) || []) {
-      if (b.kind === 'user') { out.push('## 我', '', b.text, ''); continue; }
-      out.push(`## ${b.label}${b.stage ? `（${b.stage}）` : ''}${b.ok === false ? ' ✗' : ''}`, '');
-      for (const it of b.items) {
-        if (it.type === 'text') out.push(it.text, '');
-        else if (it.type === 'error') out.push(`> 错误：${it.text}`, '');
-        else out.push(`- 🔧 ${it.name}${it.detail ? ' · `' + it.detail.replace(/`/g, "'") + '`' : ''}${it.result ? (it.result.ok ? ' ✓' : ' ✗') : ''}`, '');
-      }
-    }
-    if (state && state.end) out.push(`---`, '', reasonText(state.end.reason));
-    return out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
   }
 
   /** The dot of a VPS row: a login probe outranks a port check. */
@@ -429,14 +165,6 @@
   function matchHost(h, query) {
     const hay = [h.alias, h.hostname, h.user].filter(Boolean).join(' ').toLowerCase();
     return String(query || '').toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w));
-  }
-
-  /** Files dragged into the message box, as the text the agents read: full paths, quoted when needed. */
-  function mentionText(host, dir, names) {
-    return names.map(n => {
-      const path = joinPath(host, dir, n);
-      return /[\s"'`]/.test(path) ? '"' + path.replace(/"/g, '\\"') + '"' : path;
-    }).join(' ');
   }
 
   /** "刚刚", "5 分钟前", "3 小时前", "2 天前", else the date. */
@@ -496,50 +224,22 @@
     return `${formatSize(u.used_kb * 1024)} / ${formatSize(u.total_kb * 1024)}（${pct}%）`;
   }
 
-  /** The chats on one VPS: the running ones first, then newest first. */
-  function chatsOn(list, alias) {
-    return (list || []).filter(c => c.spec && c.spec.host === alias)
-      .sort((a, b) => (b.busy - a.busy) || (b.created_ms - a.created_ms));
-  }
-
   /**
-   * What the chat column does when `alias` is picked: stay on the chat already on screen if it is
-   * that VPS's, else open its running (or newest) chat, else start a fresh one there.
+   * What the VPS card shows, from a dc_vps_snapshot answer: facts about the box, its agent CLIs,
+   * the agents running there and t3.
    */
-  function chatToFollow(currentSpec, list, alias) {
-    if (currentSpec && currentSpec.host === alias) return { stay: true };
-    const pick = chatsOn(list, alias)[0];
-    return pick ? { open: pick } : { fresh: true };
-  }
-
-  /** The history list: the picked VPS's chats unless all are asked for (or none is picked). */
-  function historyFor(list, alias, all) {
-    return all || !alias ? (list || []) : (list || []).filter(c => c.spec && c.spec.host === alias);
-  }
-
-  /**
-   * What the VPS card shows, from a dc_vps_snapshot answer and the chat list: facts about the box,
-   * its agent CLIs, the agents running there (ours linked to their chat), t3 and the chat counts.
-   */
-  function vpsOverview(view, chats) {
+  function vpsOverview(view) {
     const facts = [];
     if (view.system) facts.push(['系统', view.system]);
     if (view.uptime_s != null) facts.push(['已运行', durationText(view.uptime_s)]);
     if (view.load && view.load.length) facts.push(['负载', view.load.map(x => Number(x).toFixed(2)).join(' / ')]);
     if (view.mem) facts.push(['内存', usageText(view.mem)]);
     if (view.disk) facts.push(['磁盘', usageText(view.disk)]);
-    const byId = new Map((chats || []).map(c => [c.id, c]));
-    const procs = (view.procs || []).map(p => {
-      const c = p.chat ? byId.get(p.chat) : null;
-      return {
-        pid: p.pid, kind: p.kind, label: CLI_LABELS[p.kind] || p.kind, elapsed: durationText(p.elapsed_s),
-        cwd: p.cwd || '', cmd: p.cmd || '', port: p.port == null ? null : p.port,
-        // Ours: started by a console chat (which may since have left the history)
-        ours: !!p.run, chatId: c ? c.id : null, chatTitle: c ? (c.title || '（还没发消息）') : null,
-      };
-    });
+    const procs = (view.procs || []).map(p => ({
+      pid: p.pid, kind: p.kind, label: CLI_LABELS[p.kind] || p.kind, elapsed: durationText(p.elapsed_s),
+      cwd: p.cwd || '', cmd: p.cmd || '', port: p.port == null ? null : p.port,
+    }));
     const serve = procs.find(p => p.kind === 't3');
-    const mine = chatsOn(chats, view.alias);
     return {
       alias: view.alias,
       facts,
@@ -551,7 +251,6 @@
         port: serve ? serve.port : null,
         paired: !!(view.t3_link && view.t3_link.paired),
       },
-      chats: { total: mine.length, busy: mine.filter(c => c.busy).length },
     };
   }
 
@@ -561,12 +260,12 @@
    */
   function githubProxyNote(gp) {
     if (!gp) return '';
-    if (!gp.on) return 'AI 对话时，这台 VPS 上的 git 借本机代理访问 GitHub（只在对话进行时）';
+    if (!gp.on) return 'AI 运行时，这台 VPS 上的 git 借本机代理访问 GitHub';
     if (!gp.local_port) return '本机没有开启系统代理（或不在本机），暂不生效';
-    return `生效中：git → github.com 经本机 127.0.0.1:${gp.local_port}；Codex「可改文件」档位同时允许命令联网`;
+    return `生效中：git → github.com 经本机 127.0.0.1:${gp.local_port}`;
   }
 
-  const api = { githubProxyNote, durationText, usageText, chatsOn, chatToFollow, historyFor, vpsOverview, sortHosts, shortTime, timeAgo, mentionText, visibleEntries, typeAhead, matchHost, hostDot, reachTip, reachSummary, chatTotals, transcriptMarkdown, jobLandsIn, memberLabels, addressedTo, mentionMatches, withMention, memberStates, elapsedText, zhError, escHtml, renderMarkdown, formatSize, joinPath, parentPath, crumbs, memberColor, reduceChat, reasonText, metaText, chatSpec, AGENTS };
+  const api = { githubProxyNote, durationText, usageText, vpsOverview, sortHosts, shortTime, timeAgo, visibleEntries, typeAhead, matchHost, hostDot, reachTip, reachSummary, jobLandsIn, elapsedText, zhError, formatSize, joinPath, parentPath, crumbs, AGENTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined' || !window.__TAURI__) return;
 
@@ -700,13 +399,14 @@
 
   // ----- the picked VPS -----
   // One VPS is the app's picked one (dc_vps_activate). Picking it here or in the t3 window moves
-  // the focused pane there, brings up its chat, and shows a card of what runs on it right now.
+  // the focused pane there and shows a card of what runs on it right now.
 
+  const GITHUB_PROXY_SHOWN = false;
   const VIEW_FRESH_MS = 15000;   // a click within this reuses the last look (one ssh login each)
   const VIEW_REFRESH_MS = 30000; // while picked and on screen, a quiet look this often
   const viewing = new Map();     // alias → the look in flight
 
-  /** One look at a VPS (machine, agent CLIs, running agents) plus the chat list to link them. */
+  /** One look at a VPS (machine, agent CLIs, running agents). */
   function loadView(alias, force) {
     const v = ui.views[alias];
     if (!force && v && v.data && Date.now() - v.at < VIEW_FRESH_MS) return Promise.resolve(v);
@@ -714,7 +414,7 @@
     const look = invoke('dc_vps_snapshot', { alias })
       .then(r => {
         ui.views[alias] = { at: Date.now(), data: r };
-        // The look answers a probe too: the list's chips and the chat setup need no second login
+        // The look answers a probe too: the list's chips need no second login
         ui.probes[alias] = { system: r.system, agents: (r.clis || []).map(c => c.name).filter(n => AGENTS[n]) };
       }, e => {
         ui.views[alias] = { at: Date.now(), error: String(e) };
@@ -722,7 +422,7 @@
       })
       .then(() => { viewing.delete(alias); renderSide(); if (ui.active === alias) renderView(); return ui.views[alias]; });
     viewing.set(alias, look);
-    // A probe asked for meanwhile (the chat setup) waits for this look instead of logging in again
+    // A probe asked for meanwhile waits for this look instead of logging in again
     if (!probing.has(alias)) {
       const pr = look.then(() => { probing.delete(alias); return ui.probes[alias]; });
       probing.set(alias, pr);
@@ -764,7 +464,7 @@
     const b = el('button', cls || 'mini', label); b.dataset.act = act; b.onclick = fn; return b;
   }
 
-  /** The card of the picked VPS, at the top of the chat column. */
+  /** The card of the picked VPS, at the top of the right column. */
   function renderView() {
     const box = viewBox(); const alias = ui.active;
     box.hidden = !alias;
@@ -787,7 +487,7 @@
       box.append(e, actButton('打开终端', 'terminal', () => openTerminal(alias)));
       return;
     }
-    const o = vpsOverview(v.data, []);
+    const o = vpsOverview(v.data);
 
     const facts = el('dl', 'vv-facts');
     for (const [k, val] of o.facts) facts.append(el('dt', null, k), el('dd', null, val));
@@ -801,10 +501,9 @@
     const procs = el('div', 'vv-procs');
     procs.appendChild(el('div', 'vv-sub', o.procs.length ? `正在运行的 AI · ${o.procs.length + o.more}` : '现在没有 AI 在运行'));
     for (const p of o.procs) {
-      const row = el('div', 'vv-proc' + (p.ours ? ' ours' : '')); row.dataset.pid = p.pid; row.dataset.kind = p.kind;
+      const row = el('div', 'vv-proc'); row.dataset.pid = p.pid; row.dataset.kind = p.kind;
       row.title = p.cmd;
       row.append(el('span', 'vv-k', p.label), el('span', 'vv-t', p.elapsed), el('span', 'vv-cwd', p.kind === 't3' && p.port ? '端口 ' + p.port : p.cwd || ''));
-      row.appendChild(el('span', 'vv-src', p.ours ? '本应用启动' : p.kind === 't3' ? '' : '外部'));
       procs.appendChild(row);
     }
     if (o.more) procs.appendChild(el('div', 'empty', `另有 ${o.more} 个未列出`));
@@ -815,7 +514,9 @@
     t3.appendChild(actButton('在 t3code 中打开', 't3', () => invoke('dc_t3_open', { alias }).catch(e => toast(String(e), true))));
     box.appendChild(t3);
 
-    // GitHub through this machine's proxy, for a VPS whose own network cannot reach it
+    // GitHub through this machine's proxy, for a VPS whose own network cannot reach it. Hidden
+    // while nothing carries it: the console's chats did, t3 does not yet (src/dc/vps/tunnel.rs)
+    if (!GITHUB_PROXY_SHOWN) return;
     const gp = v.data.github_proxy || { on: false, local_port: null };
     const net = el('div', 'vv-net'); net.dataset.on = gp.on ? '1' : '0';
     const lab = el('label', null); const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!gp.on; cb.dataset.act = 'github-proxy';
@@ -830,7 +531,7 @@
     box.appendChild(net);
   }
 
-  // The look stays fresh while someone watches; a run that ends changes what runs there
+  // The look stays fresh while someone watches: what runs there changes
   setInterval(() => { if (ui.active && !ui.viewFolded && document.visibilityState === 'visible') loadView(ui.active, true); }, VIEW_REFRESH_MS);
   // The card's "更新于" text ages between looks
   setInterval(() => { if (ui.active && !ui.viewFolded && !viewing.has(ui.active)) { const at = document.querySelector('#vps-view .vv-at'); const v = ui.views[ui.active]; if (at && v) at.textContent = '更新于 ' + timeAgo(v.at, Date.now()); } }, 20000);
@@ -924,7 +625,7 @@
     }
   }
 
-  // ----- resizable chat column, remembered per viewer -----
+  // ----- resizable right column (#chat: the name kept from the chats it held), remembered per viewer -----
   function initSplit() {
     const split = $('#split'); const app = $('#app');
     const apply = w => app.style.setProperty('--chat-w', Math.round(w) + 'px');
