@@ -337,11 +337,22 @@ def verify_dock_scheme(browser, base, scheme, out_dir, failures):
     if not badge_bgs or any(bg == "rgb(255, 255, 255)" for bg in badge_bgs):
         failures.append((f"badge-{scheme}", f".dk-badge must use row foreground color, not white: {badge_bgs}"))
 
-    page.locator('.dk-row[data-alias="hk-prod"]').hover()
-    page.wait_for_timeout(160)
+    # Verify header icons stay hidden at rest (only quiet grab bar shows) and appear on #dock-head hover
+    head_rest = page.evaluate("getComputedStyle(document.querySelector('#dock-head .dk-icon')).opacity")
+    if head_rest != "0":
+        failures.append((f"head-rest-{scheme}", f"#dock-head icons should stay hidden at rest, got opacity={head_rest}"))
+
     box_open = dock.bounding_box()
     page.screenshot(path=str(out_dir / f"vpsdock-expanded-{scheme}.png"))
     print(f"CAPTURED: vpsdock-expanded-{scheme}.png (box={int(box_open['width'])}x{int(box_open['height'])}, errors={len(errs)})")
+
+    page.locator("#dock-head").hover()
+    page.wait_for_timeout(180)
+    head_hov = page.evaluate("getComputedStyle(document.querySelector('#dock-head .dk-icon')).opacity")
+    if head_hov != "1":
+        failures.append((f"head-hover-{scheme}", f"#dock-head icons should fade in on hover, got opacity={head_hov}"))
+    page.screenshot(path=str(out_dir / f"vpsdock-head-hover-{scheme}.png"))
+    print(f"CAPTURED: vpsdock-head-hover-{scheme}.png (errors={len(errs)})")
 
     # Context menu (2fd4f40 adds 'edit' -> 6 items)
     page.locator('.dk-row[data-alias="hk-prod"]').click(button="right")

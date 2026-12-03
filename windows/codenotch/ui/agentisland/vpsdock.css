@@ -146,7 +146,7 @@ body[data-edge="no"] #wrap > #dock {
 
 #dock.open {
   width: 232px;
-  padding: 8px;
+  padding: 5px 8px 8px;
 }
 
 #dock.pinned {
@@ -220,15 +220,43 @@ body[data-edge][data-side] #wrap > #dock.empty {
 #wrap #strip .dk-seg.down { background: transparent; box-shadow: inset 0 0 0 1.25px #64748b; }
 #wrap #strip .dk-seg.unknown { background: #94a3b8; }
 
-/* ---- Expanded header ---- */
+/* ---- Expanded header: quiet drag handle at rest, monochrome icons on hover ---- */
 #dock-head {
+  position: relative;
   display: none;
   align-items: center;
-  gap: 2px;
-  padding: 0 2px 7px 6px;
-  margin-bottom: 6px;
-  border-bottom: 1px solid var(--border-subtle);
+  justify-content: center;
+  gap: 6px;
+  height: 18px;
+  padding: 0 2px;
+  margin-bottom: 5px;
+  border-bottom: 0;
   cursor: grab;
+}
+
+#dock-head::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 28px;
+  height: 3px;
+  border-radius: 99px;
+  transform: translate(-50%, -50%);
+  background: var(--ink-muted);
+  opacity: 0.34;
+  pointer-events: none;
+  transition: opacity 0.16s ease, background-color 0.2s ease;
+}
+
+#dock.pinned #dock-head::after {
+  background: var(--accent);
+  opacity: 0.62;
+}
+
+#dock-head:hover::after,
+#dock-head:focus-within::after {
+  opacity: 0;
 }
 
 #dock-head:active {
@@ -240,12 +268,7 @@ body[data-edge][data-side] #wrap > #dock.empty {
 }
 
 .dk-title {
-  flex: 1;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--ink-muted);
+  display: none;
 }
 
 .dk-icon {
@@ -261,17 +284,33 @@ body[data-edge][data-side] #wrap > #dock.empty {
   color: var(--ink-muted);
   font-size: 0;
   line-height: 1;
-  transition: background-color var(--t-fast) ease, color var(--t-fast) ease, transform 0.15s ease;
+  transition: opacity 0.16s ease, transform 0.16s ease, background-color var(--t-fast) ease, color var(--t-fast) ease;
+}
+
+#dock-head .dk-icon {
+  width: 22px;
+  height: 18px;
+  border-radius: 6px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-2px);
+}
+
+#dock-head:hover .dk-icon,
+#dock-head:focus-within .dk-icon {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
 }
 
 .dk-icon::before {
   content: "";
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
   display: block;
   background-color: currentColor;
-  -webkit-mask: var(--ico-plus) center / 13px 13px no-repeat;
-  mask: var(--ico-plus) center / 13px 13px no-repeat;
+  -webkit-mask: var(--ico-plus) center / 12px 12px no-repeat;
+  mask: var(--ico-plus) center / 12px 12px no-repeat;
 }
 
 #add::before { -webkit-mask-image: var(--ico-plus); mask-image: var(--ico-plus); }
@@ -620,6 +659,12 @@ body[data-edge][data-side] #wrap > #dock.empty {
   font-variant-numeric: tabular-nums;
   color: currentColor;
   opacity: 0.72;
+  transition: opacity 0.14s ease;
+}
+
+.dk-row:hover .dk-ms,
+.dk-row:focus-within .dk-ms {
+  opacity: 0;
 }
 
 /* Surface read/SSH error inline in single-line mode so err never reads like an ordinary latency */
@@ -633,6 +678,12 @@ body[data-edge][data-side] #wrap > #dock.empty {
   border-radius: 6px;
   background: rgba(185, 28, 28, 0.13);
   color: var(--mood-bad-fg);
+  transition: opacity 0.14s ease;
+}
+
+#dock.open .dk-row.err:hover .dk-top::after,
+#dock.open .dk-row.err:focus-within .dk-top::after {
+  opacity: 0;
 }
 
 #dock.open .dk-row.err .dk-ms {
@@ -649,45 +700,51 @@ body[data-edge][data-side] #wrap > #dock.empty {
 .dk-last.ok { color: var(--mood-up-fg); }
 .dk-last.bad { color: var(--mood-bad-fg); }
 
+/* Overlay star on right edge only on hover so host names claim full pill width at rest */
 .dk-star {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  margin-left: -2px;
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
   color: currentColor;
   font-size: 12px;
   line-height: 1;
   opacity: 0;
+  pointer-events: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   transition: opacity 0.16s ease, background-color 0.16s ease, transform 0.14s ease;
 }
 
+.dk-star.on {
+  opacity: 0;
+}
+
 .dk-row:hover .dk-star,
 .dk-row:focus-within .dk-star,
 .dk-star:focus-visible {
-  opacity: 0.78;
-}
-
-.dk-star.on {
-  opacity: 0;
+  opacity: 0.88;
+  pointer-events: auto;
 }
 
 .dk-row:hover .dk-star.on,
 .dk-row:focus-within .dk-star.on,
 .dk-star.on:focus-visible {
-  opacity: 0.92;
+  opacity: 0.96;
+  pointer-events: auto;
 }
 
 .dk-star:hover {
   opacity: 1;
   background: rgba(0, 0, 0, 0.08);
-  transform: scale(1.08);
+  transform: translateY(-50%) scale(1.08);
 }
 
 /* ---- Slide-out Add / Edit VPS Configuration Card (#card) ---- */
