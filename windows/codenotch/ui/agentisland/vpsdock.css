@@ -43,7 +43,9 @@
 
   /* Expressive 20x20 linear SVG face masks */
   --face-smile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='10' cy='10' r='8' stroke='black' stroke-width='1.75'/%3E%3Ccircle cx='7.2' cy='8.3' r='1.15' fill='black'/%3E%3Ccircle cx='12.8' cy='8.3' r='1.15' fill='black'/%3E%3Cpath d='M6.8 12.1c.8 1.5 2 2.2 3.2 2.2s2.4-.7 3.2-2.2' stroke='black' stroke-width='1.75' stroke-linecap='round'/%3E%3C/svg%3E");
-  --face-think: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='10' cy='10' r='8' stroke='black' stroke-width='1.75'/%3E%3Ccircle cx='7.2' cy='8.3' r='1.15' fill='black'/%3E%3Cpath d='M11.3 8.6c.6-.9 2-.9 2.6 0' stroke='black' stroke-width='1.7' stroke-linecap='round'/%3E%3Cpath d='M7.6 12.8c1.1.85 2.75.65 3.9-.35' stroke='black' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E");
+  --face-work-smile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='7.4' cy='8.6' r='1.15' fill='black'/%3E%3Ccircle cx='12.6' cy='8.6' r='1.15' fill='black'/%3E%3Cpath d='M8.1 12.1c.55.9 1.25 1.3 1.9 1.3s1.35-.4 1.9-1.3' stroke='black' stroke-width='1.65' stroke-linecap='round'/%3E%3C/svg%3E");
+  --face-work-think: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='7.4' cy='8.6' r='1.15' fill='black'/%3E%3Ccircle cx='12.6' cy='8.6' r='1.15' fill='black'/%3E%3Cpath d='M8.2 12.7c.95-.18 2.05-.58 2.95-1.15' stroke='black' stroke-width='1.65' stroke-linecap='round'/%3E%3C/svg%3E");
+  --face-progress-ring: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='10' cy='10' r='8' stroke='black' stroke-opacity='0.24' stroke-width='1.85'/%3E%3Cpath d='M10 2A8 8 0 1 1 6 16.93' stroke='black' stroke-width='1.85' stroke-linecap='round'/%3E%3C/svg%3E");
   --face-err: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='10' cy='10' r='8' stroke='black' stroke-width='1.75'/%3E%3Cpath d='M6 7l2.4 2.4M8.4 7L6 9.4M11.6 7L14 9.4M14 7l-2.4 2.4' stroke='black' stroke-width='1.55' stroke-linecap='round'/%3E%3Cpath d='M6.8 14.2c.8-1.4 2-2.1 3.2-2.1s2.4.7 3.2 2.1' stroke='black' stroke-width='1.75' stroke-linecap='round'/%3E%3C/svg%3E");
   --face-sad: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='10' cy='10' r='8' stroke='black' stroke-width='1.75'/%3E%3Ccircle cx='7.2' cy='8.3' r='1.15' fill='black'/%3E%3Ccircle cx='12.8' cy='8.3' r='1.15' fill='black'/%3E%3Cpath d='M6.8 14.1c.8-1.5 2-2.2 3.2-2.2s2.4.7 3.2 2.2' stroke='black' stroke-width='1.75' stroke-linecap='round'/%3E%3C/svg%3E");
   --face-calm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='10' cy='10' r='8' stroke='black' stroke-width='1.75'/%3E%3Cpath d='M6.1 8.8c.55.7 1.65.7 2.2 0' stroke='black' stroke-width='1.65' stroke-linecap='round'/%3E%3Cpath d='M11.7 8.8c.55.7 1.65.7 2.2 0' stroke='black' stroke-width='1.65' stroke-linecap='round'/%3E%3Cpath d='M7.6 13.1h4.8' stroke='black' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E");
@@ -361,9 +363,10 @@ body[data-edge][data-side] #wrap > #dock.empty {
   --row-shadow: var(--mood-up-shadow);
 }
 
-/* 2. Connecting / Busy — soft warm yellow + deep amber + winking/thinking face */
+/* 2. AI Working / Connecting / Busy — soft warm yellow + deep amber + circular progress ring */
 .dk-row.connecting,
-.dk-row:has(.dk-dot.run) {
+.dk-row:has(.dk-dot.run),
+.dk-row.up:has(.dk-badge) {
   --row-bg: var(--mood-run-bg);
   --row-fg: var(--mood-run-fg);
   --row-rim: var(--mood-run-rim);
@@ -387,12 +390,23 @@ body[data-edge][data-side] #wrap > #dock.empty {
   border-style: dashed;
 }
 
-/* 5. Draft / Idle (unknown / unchecked) — soft cloud gray + slate gray + calm closed-eye face */
-.dk-row.unknown {
+/* 5. Draft / Idle (unknown / unchecked) or Tunnel-only — soft cloud gray + calm closed-eye face */
+.dk-row.unknown,
+.dk-row.tunnel {
   --row-bg: var(--mood-idle-bg);
   --row-fg: var(--mood-idle-fg);
   --row-rim: var(--mood-idle-rim);
   --row-shadow: var(--mood-idle-shadow);
+}
+
+.dk-row.tunnel {
+  cursor: default;
+}
+
+.dk-row.tunnel:hover,
+.dk-row.tunnel:active {
+  transform: none;
+  box-shadow: none;
 }
 
 /* ---- 20x20 Linear Expressive Face Icon (.dk-dot) & Agent Count Badge ---- */
@@ -437,19 +451,45 @@ body[data-edge][data-side] #wrap > #dock.empty {
   animation: dk-jelly-down 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
-.dk-dot.unknown::before {
+.dk-dot.unknown::before,
+.dk-row.tunnel .dk-dot::before {
   -webkit-mask-image: var(--face-calm);
   mask-image: var(--face-calm);
   animation: dk-jelly-idle 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
-.dk-dot.run::before,
-.dk-row.connecting .dk-dot::before {
-  -webkit-mask-image: var(--face-think);
-  mask-image: var(--face-think);
+/* AI actively working: upright inner face (::before) + rotating two-tone progress ring (::after) */
+.dk-dot.up:has(.dk-badge):not(.run)::before {
+  -webkit-mask-image: var(--face-work-smile);
+  mask-image: var(--face-work-smile);
   animation:
     dk-jelly-run 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) 1,
-    dk-mood-think 2.4s ease-in-out 0.42s infinite;
+    dk-face-bob 2.2s ease-in-out 0.42s infinite;
+}
+
+.dk-dot.run::before,
+.dk-dot.up.run::before,
+.dk-row.connecting .dk-dot::before {
+  -webkit-mask-image: var(--face-work-think);
+  mask-image: var(--face-work-think);
+  animation:
+    dk-jelly-run 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) 1,
+    dk-face-bob 2.2s ease-in-out 0.42s infinite;
+}
+
+.dk-dot.up:has(.dk-badge)::after,
+.dk-dot.run::after,
+.dk-row.connecting .dk-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background-color: currentColor;
+  -webkit-mask: var(--face-progress-ring) center / 20px 20px no-repeat;
+  mask: var(--face-progress-ring) center / 20px 20px no-repeat;
+  transform-origin: center;
+  pointer-events: none;
+  animation: dk-ring-orbit 1.6s linear infinite;
 }
 
 /* Per-state keyframes re-trigger the 0.8 -> 1.0 spring jelly pop whenever a row switches state */
@@ -478,16 +518,21 @@ body[data-edge][data-side] #wrap > #dock.empty {
   100% { transform: scale(1); }
 }
 
-@keyframes dk-mood-think {
-  0%, 100% { transform: scale(1) rotate(0deg); }
-  35% { transform: scale(1.06) rotate(-5deg); }
-  70% { transform: scale(0.96) rotate(4deg); }
+@keyframes dk-face-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-0.6px); }
+}
+
+@keyframes dk-ring-orbit {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 
 .dk-badge {
   position: absolute;
   top: -5px;
   right: -6px;
+  z-index: 2;
   min-width: 14px;
   height: 14px;
   padding: 0 3.5px;
@@ -758,6 +803,7 @@ body[data-side="left"] #card.dk-card {
   }
 
   .dk-dot::before,
+  .dk-dot::after,
   .dk-body,
   #card.dk-card {
     animation: none !important;

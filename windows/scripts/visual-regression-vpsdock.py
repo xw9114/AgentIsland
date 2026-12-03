@@ -130,7 +130,7 @@ window.__TAURI__ = {{
             return Promise.resolve({{
               alias: 'hk-prod', taken_ms: now - 12000,
               load: [0.42, 0.30, 0.25], mem: {{ total_kb: 4000000, used_kb: 2000000 }},
-              disk: {{ total_kb: 100000, used_kb: 52000 }}, procs: [{{ kind: 'claude' }}],
+              disk: {{ total_kb: 100000, used_kb: 52000 }}, procs: [],
             }});
           }}
           if (args.alias === 'tokyo-gpu') {{
@@ -315,6 +315,23 @@ def verify_dock_scheme(browser, base, scheme, out_dir, failures):
             failures.append((f"mood-{k}-{scheme}", f"missing smooth color transition: {got['trans']}"))
     if mood_check["err"]["mask"] == mood_check["down"]["mask"]:
         failures.append((f"err-vs-down-{scheme}", "err and down must use distinct facial expression SVGs"))
+
+    ring_check = page.evaluate("""() => {
+        const readRing = alias => {
+          const d = document.querySelector(`.dk-row[data-alias="${alias}"] .dk-dot`);
+          const after = getComputedStyle(d, '::after');
+          return { content: after.content, anim: after.animationName };
+        };
+        return {
+          upIdle: readRing('hk-prod'),
+          aiWorking: readRing('tokyo-gpu'),
+          downIdle: readRing('us-backup'),
+        };
+    }""")
+    if ring_check["aiWorking"]["anim"] != "dk-ring-orbit":
+        failures.append((f"progress-ring-{scheme}", f"AI-working row must render rotating progress ring: {ring_check}"))
+    if ring_check["upIdle"]["content"] not in ("none", "") or ring_check["downIdle"]["content"] not in ("none", ""):
+        failures.append((f"progress-ring-{scheme}", f"idle/offline rows must not render progress ring: {ring_check}"))
 
     badge_bgs = page.evaluate("Array.from(document.querySelectorAll('.dk-badge')).map(b => getComputedStyle(b).backgroundColor)")
     if not badge_bgs or any(bg == "rgb(255, 255, 255)" for bg in badge_bgs):

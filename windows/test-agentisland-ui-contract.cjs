@@ -98,6 +98,8 @@ test('vpsdock.css covers moody pastel badges, zero-state +, card, strip, reduced
     /#F3F4F6/i,
     /#4B5563/i,
     /--face-err:/,
+    /--face-progress-ring:/,
+    /dk-ring-orbit/,
     /\.dk-row\.err\b/,
     /\.dk-row\.down\b/,
     /border-style:\s*dashed/,
