@@ -1,7 +1,89 @@
 /* [agentisland] VPS & AI Console stylesheet.
- * Quiet precision desktop aesthetic: layered graphite/porcelain surfaces, 1px translucent hairlines,
- * restrained typography, crisp focus states, zero unnecessary chrome.
+ * Editorial Warm Paper & Ink (light) + Warm Charcoal Stone (dark) aesthetic:
+ * elevated tactile sheets, hairline typography, full-height VPS inspector, zero blue template noise.
  */
+
+:root {
+  --surface-canvas: #111110;
+  --surface-base: #141412;
+  --surface-raised: #1a1917;
+  --surface-hover: rgba(244, 240, 232, 0.055);
+  --surface-active: #24231f;
+  --surface-overlay: #1d1c19;
+  --surface-input: #141412;
+  --surface-code: #0f0f0d;
+
+  --ink-primary: #f1efe9;
+  --ink-secondary: #a6a399;
+  --ink-muted: #706d64;
+  --ink-on-accent: #141412;
+
+  --border-subtle: rgba(244, 240, 232, 0.075);
+  --border-default: rgba(244, 240, 232, 0.12);
+  --border-strong: rgba(244, 240, 232, 0.20);
+  --border-highlight: rgba(244, 240, 232, 0.045);
+
+  --accent: #34c77b;
+  --accent-hover: #2eb870;
+  --accent-soft: rgba(52, 199, 123, 0.11);
+  --accent-soft-strong: rgba(52, 199, 123, 0.18);
+  --accent-border: rgba(52, 199, 123, 0.34);
+  --focus-ring: rgba(241, 239, 233, 0.18);
+
+  --status-ok: #34c77b;
+  --status-ok-soft: rgba(52, 199, 123, 0.13);
+  --status-warn: #eab308;
+  --status-warn-soft: rgba(234, 179, 8, 0.13);
+  --status-bad: #f0655d;
+  --status-bad-soft: rgba(240, 101, 93, 0.12);
+
+  --cta-bg: #f1efe9;
+  --cta-fg: #141412;
+  --cta-hover: #ffffff;
+  --sheet-shadow: 0 2px 14px rgba(0, 0, 0, 0.26);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --surface-canvas: #f4f2ec;
+    --surface-base: #f4f2ec;
+    --surface-raised: #fdfcfa;
+    --surface-hover: rgba(28, 27, 24, 0.045);
+    --surface-active: #ebe8df;
+    --surface-overlay: #fdfcfa;
+    --surface-input: #ebe8df;
+    --surface-code: #f0ede5;
+
+    --ink-primary: #1c1b18;
+    --ink-secondary: #5c5a52;
+    --ink-muted: #8b887e;
+    --ink-on-accent: #fdfcfa;
+
+    --border-subtle: rgba(28, 27, 24, 0.08);
+    --border-default: rgba(28, 27, 24, 0.13);
+    --border-strong: rgba(28, 27, 24, 0.22);
+    --border-highlight: rgba(255, 255, 255, 0.85);
+
+    --accent: #1f6e49;
+    --accent-hover: #185a3b;
+    --accent-soft: rgba(31, 110, 73, 0.09);
+    --accent-soft-strong: rgba(31, 110, 73, 0.15);
+    --accent-border: rgba(31, 110, 73, 0.30);
+    --focus-ring: rgba(28, 27, 24, 0.16);
+
+    --status-ok: #1f6e49;
+    --status-ok-soft: rgba(31, 110, 73, 0.10);
+    --status-warn: #b45309;
+    --status-warn-soft: rgba(180, 83, 9, 0.10);
+    --status-bad: #b91c1c;
+    --status-bad-soft: rgba(185, 28, 28, 0.09);
+
+    --cta-bg: #1c1b18;
+    --cta-fg: #fdfcfa;
+    --cta-hover: #32302b;
+    --sheet-shadow: 0 2px 12px rgba(28, 27, 24, 0.05);
+  }
+}
 
 html, body {
   overflow: hidden;
@@ -95,7 +177,8 @@ html, body {
 /* ---- Left sidebar: VPS directory ---- */
 #side {
   background: var(--surface-base);
-  border-right: 1px solid var(--border-subtle);
+  border-right: 0;
+  padding: 6px 2px 6px 6px;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -103,12 +186,12 @@ html, body {
 
 #side h2 {
   margin: 0;
-  padding: 13px 12px 9px 14px;
-  font-size: 11px;
+  padding: 10px 10px 6px 12px;
+  font-size: 11.5px;
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--ink-muted);
+  color: var(--ink-secondary);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -119,64 +202,68 @@ html, body {
 }
 
 #reach-sum {
-  font-size: 10.5px;
-  font-weight: 500;
+  font-size: 11px;
+  font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
-  color: var(--ink-secondary);
+  color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
-  padding: 1px 6px;
-  border-radius: 99px;
-  background: var(--surface-raised);
-  border: 1px solid var(--border-subtle);
 }
 
 #reach-sum:empty {
   display: none;
 }
 
+/* Compact single-strip .ssh folder bar so VPS hosts claim first-screen prominence */
 #folder {
-  padding: 0 12px 11px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px 8px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
 #folder-path {
+  flex: 1;
+  min-width: 0;
   font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ink-secondary);
+  font-size: 10.5px;
+  color: var(--ink-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding: 5px 8px;
-  margin-bottom: 7px;
-  border-radius: var(--radius-xs);
+  padding: 3px 6px;
+  border-radius: 6px;
   background: var(--surface-input);
-  border: 1px solid var(--border-subtle);
 }
 
 #folder .acts {
   display: flex;
-  gap: 6px;
+  gap: 3px;
+  flex: none;
 }
 
 #folder .acts .mini {
-  flex: 1;
+  height: 22px;
+  padding: 0 6px;
+  font-size: 10.5px;
+  border-color: transparent;
 }
 
 .hf {
-  padding: 10px 10px 4px;
+  padding: 8px 8px 4px;
 }
 
 #host-filter {
   width: 100%;
   height: 29px;
-  padding: 0 9px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 0;
   background: var(--surface-input);
   color: var(--ink-primary);
   font-size: 12px;
-  transition: border-color var(--t-fast) var(--ease-out), background var(--t-fast) var(--ease-out);
+  transition: background var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out);
 }
 
 #host-filter::placeholder {
@@ -235,26 +322,20 @@ html, body {
 
 #hosts .host.cur,
 #hosts .host.cur[aria-current="true"] {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 32%, transparent);
+  background: var(--surface-raised);
+  border-color: var(--border-subtle);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
 }
 
 #hosts .host.cur:hover,
 #hosts .host.cur[aria-current="true"]:hover {
-  background: var(--accent-soft-strong);
-  border-color: var(--accent-border);
+  background: var(--surface-raised);
+  border-color: var(--border-default);
 }
 
-#hosts .host.cur::before,
-#hosts .host.cur[aria-current="true"]::before {
-  content: "";
-  position: absolute;
-  left: -1px;
-  top: 7px;
-  bottom: 7px;
-  width: 2.5px;
-  border-radius: 2px;
-  background: var(--accent);
+#hosts .host.cur .name,
+#hosts .host.cur[aria-current="true"] .name {
+  font-weight: 600;
 }
 
 .host.off .name,
@@ -449,12 +530,13 @@ html, body {
   color: var(--accent);
 }
 
-/* ---- Center column: dual file panes + transfer queue ---- */
+/* ---- Center column: elevated dual file sheets + transfer queue ---- */
 #mid {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  padding: 10px 4px 10px 8px;
   background: var(--surface-canvas);
 }
 
@@ -462,8 +544,8 @@ html, body {
   flex: 1;
   display: grid;
   grid-template-rows: 1fr 1fr;
-  gap: 1px;
-  background: var(--border-subtle);
+  gap: 10px;
+  background: transparent;
   min-height: 0;
 }
 
@@ -471,44 +553,53 @@ html, body {
   position: relative;
   display: flex;
   flex-direction: column;
-  background: var(--surface-canvas);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  box-shadow: var(--sheet-shadow);
+  overflow: hidden;
   min-height: 0;
   outline: 2px solid transparent;
   outline-offset: -2px;
-  transition: outline-color var(--t-fast) ease;
+  transition: border-color var(--t-fast) ease, outline-color var(--t-fast) ease;
+}
+
+.pane.focus {
+  border-color: var(--border-default);
 }
 
 .pane.focus::before {
   content: "";
   position: absolute;
   top: 0;
-  left: 0;
-  right: 0;
+  left: 16px;
+  right: 16px;
   height: 2px;
+  border-radius: 0 0 2px 2px;
   background: var(--accent);
-  opacity: 0.85;
+  opacity: 0.7;
   z-index: 2;
   pointer-events: none;
 }
 
 .pane.drop {
   outline-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 4%, var(--surface-canvas));
+  background: color-mix(in srgb, var(--accent) 4%, var(--surface-raised));
 }
 
 .bar {
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 38px;
-  padding: 0 10px;
-  background: var(--surface-base);
+  height: 40px;
+  padding: 0 12px;
+  background: transparent;
   border-bottom: 1px solid var(--border-subtle);
   transition: background var(--t-fast) ease;
 }
 
 .pane.focus .bar {
-  background: var(--surface-raised);
+  background: transparent;
 }
 
 .bar select {
@@ -775,22 +866,28 @@ html, body {
 #split::after {
   content: "";
   position: absolute;
-  inset: 0 2px;
-  background: var(--border-subtle);
+  inset: 20px 2px;
+  border-radius: 2px;
+  background: transparent;
   transition: background var(--t-fast) ease, inset var(--t-fast) ease;
 }
 
 #split:hover::after,
 #split.drag::after {
-  inset: 0 1px;
-  background: var(--accent);
+  inset: 14px 1px;
+  background: var(--border-strong);
 }
 
-/* ---- Right column: AI chat & multi-agent orchestration ---- */
+/* ---- Right column: full-height editorial VPS inspector sheet ---- */
 #chat {
   display: flex;
   flex-direction: column;
-  background: var(--surface-base);
+  margin: 10px 10px 10px 4px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  box-shadow: var(--sheet-shadow);
+  overflow: hidden;
   min-width: 0;
   min-height: 0;
 }
@@ -799,15 +896,16 @@ html, body {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
-  height: 38px;
-  padding: 0 12px;
+  gap: 8px;
+  height: 46px;
+  padding: 0 16px;
   border-bottom: 1px solid var(--border-subtle);
+  flex: none;
 }
 
 #chat-top h2 {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--ink-primary);
@@ -815,32 +913,40 @@ html, body {
 }
 
 #t3-btn {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+  height: 30px;
+  padding: 0 13px;
+  border-radius: 8px;
+  border: 0;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--cta-bg);
+  color: var(--cta-fg);
+  box-shadow: none;
 }
 
 #t3-btn:hover {
-  background: var(--accent-soft-strong);
-  border-color: var(--accent-border);
-  color: var(--accent);
+  background: var(--cta-hover);
+  color: var(--cta-fg);
 }
 
-/* ---- Active VPS snapshot card (#vps-view, injected after #chat-top) ---- */
+/* ---- Active VPS full-height editorial inspector (#vps-view) ---- */
 #vps-view {
-  flex: none;
-  max-height: 46%;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 7px 12px 8px;
-  background: var(--surface-raised);
-  border-bottom: 1px solid var(--border-subtle);
-  font-size: 12px;
+  padding: 16px 18px 20px;
+  background: transparent;
+  border-bottom: 0;
+  font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
 }
 
 #vps-view.folded {
-  padding: 6px 12px;
+  flex: none;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--border-subtle);
   overflow: hidden;
 }
 
@@ -891,9 +997,9 @@ html, body {
 }
 
 #vps-view .vv-name {
-  font-size: 12.5px;
+  font-size: 17px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.025em;
   color: var(--ink-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -903,7 +1009,7 @@ html, body {
 
 #vps-view .vv-at {
   margin-right: auto;
-  font-size: 10.5px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: var(--ink-muted);
   white-space: nowrap;
@@ -915,45 +1021,48 @@ html, body {
 }
 
 #vps-view .mini {
-  height: 22px;
-  padding: 0 7px;
-  font-size: 11px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 7px;
+  font-size: 11.5px;
   flex: none;
 }
 
 #vps-view > .empty {
-  padding: 7px 0 1px;
-  font-size: 11.5px;
-  line-height: 1.5;
+  padding: 12px 0 4px;
+  font-size: 12px;
+  line-height: 1.55;
 }
 
 #vps-view > .empty.bad {
-  margin-top: 7px;
-  padding: 7px 9px;
-  border-radius: var(--radius-sm);
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
   background: var(--status-bad-soft);
-  border: 1px solid color-mix(in srgb, var(--status-bad) 28%, transparent);
+  border: 1px solid color-mix(in srgb, var(--status-bad) 26%, transparent);
   color: var(--status-bad);
 }
 
 #vps-view > button[data-act="terminal"] {
-  margin-top: 7px;
+  margin-top: 10px;
+  width: fit-content;
   border-color: var(--border-default);
-  background: var(--surface-base);
+  background: transparent;
   color: var(--ink-primary);
 }
 
-/* Two-column compact system readout */
+/* Editorial two-column telemetry readout (hairline separated, zero nested box noise) */
 #vps-view dl.vv-facts {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr);
-  gap: 2px 10px;
+  gap: 8px 14px;
   align-items: baseline;
-  margin: 6px 0 0;
-  padding: 5px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-canvas);
-  border: 1px solid var(--border-subtle);
+  margin: 14px 0 0;
+  padding: 12px 0;
+  border-radius: 0;
+  background: transparent;
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 #vps-view dl.vv-facts:empty {
@@ -962,7 +1071,7 @@ html, body {
 
 #vps-view dl.vv-facts dt {
   margin: 0;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 500;
   color: var(--ink-muted);
   white-space: nowrap;
@@ -972,7 +1081,7 @@ html, body {
   margin: 0;
   min-width: 0;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: var(--ink-primary);
   white-space: nowrap;
@@ -985,20 +1094,20 @@ html, body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
-  margin-top: 7px;
+  gap: 6px;
+  margin-top: 14px;
 }
 
 #vps-view .vv-clis .chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: var(--radius-xs);
-  background: var(--surface-base);
+  gap: 6px;
+  height: 25px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--surface-canvas);
   border: 1px solid var(--border-subtle);
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 500;
   color: var(--ink-primary);
 }
@@ -1013,8 +1122,8 @@ html, body {
 
 #vps-view .vv-clis .chip[data-cli]::before {
   content: "";
-  width: 5.5px;
-  height: 5.5px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   flex: none;
   background: var(--ink-muted);
@@ -1022,48 +1131,55 @@ html, body {
 
 #vps-view .vv-clis .chip[data-cli="claude"]::before { background: #d97757; }
 #vps-view .vv-clis .chip[data-cli="codex"]::before  { background: var(--status-ok); }
-#vps-view .vv-clis .chip[data-cli="gemini"]::before { background: var(--accent); }
-#vps-view .vv-clis .chip[data-cli="t3"]::before     { background: #9b87f5; }
+#vps-view .vv-clis .chip[data-cli="gemini"]::before { background: #4f7cff; }
+#vps-view .vv-clis .chip[data-cli="t3"]::before     { background: #8b7cf6; }
 
-/* Running AI processes: clear separation between .ours and external */
+/* Running AI processes: clean hairline editorial table */
 #vps-view .vv-procs {
-  margin-top: 6px;
-  padding-top: 6px;
+  margin-top: 16px;
+  padding-top: 14px;
   border-top: 1px solid var(--border-subtle);
 }
 
 #vps-view .vv-sub {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.03em;
   color: var(--ink-muted);
-  margin-bottom: 4px;
+  margin-bottom: 8px;
 }
 
 #vps-view .vv-proc {
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: 92px 58px minmax(0, 1fr);
   align-items: center;
-  gap: 7px;
-  min-height: 24px;
-  padding: 2px 7px;
-  margin-bottom: 2px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background: var(--surface-canvas);
-  font-size: 11px;
-  transition: border-color var(--t-fast) ease, background var(--t-fast) ease;
+  gap: 10px;
+  min-height: 32px;
+  padding: 5px 6px;
+  margin-bottom: 0;
+  border-radius: 0;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  background: transparent;
+  font-size: 12px;
+  transition: background var(--t-fast) ease;
+}
+
+#vps-view .vv-proc:hover {
+  background: var(--surface-hover);
+  border-radius: 7px;
 }
 
 #vps-view .vv-proc:last-child {
-  margin-bottom: 0;
+  border-bottom: 0;
 }
 
 #vps-view .vv-proc.ours {
   background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
-  box-shadow: inset 2.5px 0 0 var(--accent);
-  padding-left: 9px;
+  border-radius: 7px;
+  border-bottom-color: transparent;
+  margin-bottom: 3px;
+  padding-inline: 8px;
 }
 
 #vps-view .vv-proc .vv-k {
@@ -1149,17 +1265,17 @@ html, body {
   color: var(--ink-muted);
 }
 
-/* Footer status strips: t3 & local chats */
+/* Footer status strips: t3 & GitHub proxy switch pinned cleanly at bottom */
 #vps-view .vv-t3,
 #vps-view .vv-chats {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-top: 5px;
-  padding-top: 5px;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 14px;
   border-top: 1px solid var(--border-subtle);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-secondary);
 }
 
@@ -1172,57 +1288,88 @@ html, body {
 }
 
 #vps-view .vv-t3 button[data-act="t3"] {
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+  color: var(--ink-primary);
+  background: transparent;
+  border-color: var(--border-default);
 }
 
 #vps-view .vv-t3 button[data-act="t3"]:hover {
-  background: var(--accent-soft-strong);
-  border-color: var(--accent-border);
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
 }
 
-/* GitHub proxy switch inside #vps-view */
+/* GitHub proxy switch inside #vps-view: tactile native pill toggle */
 #vps-view .vv-net {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  margin-top: 5px;
-  padding: 5px 0 0;
-  border-top: 1px solid var(--border-subtle);
+  gap: 6px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-canvas);
+  transition: background-color 0.25s ease, border-color 0.25s ease;
 }
 
 #vps-view .vv-net[data-on="1"] {
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  border-color: var(--accent-border);
   background: var(--accent-soft);
 }
 
 #vps-view .vv-net label {
-  display: inline-flex;
+  display: flex;
+  flex-direction: row-reverse;
   align-items: center;
-  gap: 6px;
-  width: fit-content;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
   cursor: pointer;
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--ink-primary);
 }
 
 #vps-view .vv-net input[type="checkbox"][data-act="github-proxy"] {
-  width: 13px;
-  height: 13px;
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 34px;
+  height: 19px;
   margin: 0;
-  accent-color: var(--accent);
+  border-radius: 99px;
+  border: 1px solid var(--border-default);
+  background: var(--surface-active);
   cursor: pointer;
   flex: none;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+#vps-view .vv-net input[type="checkbox"][data-act="github-proxy"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--ink-secondary);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
+}
+
+#vps-view .vv-net input[type="checkbox"][data-act="github-proxy"]:checked {
+  background: var(--accent);
+  border-color: transparent;
+}
+
+#vps-view .vv-net input[type="checkbox"][data-act="github-proxy"]:checked::after {
+  transform: translateX(15px);
+  background: #ffffff;
 }
 
 #vps-view .vv-net .vv-note {
-  padding-left: 19px;
-  font-size: 10.5px;
-  line-height: 1.45;
+  padding-left: 0;
+  font-size: 11px;
+  line-height: 1.5;
   font-variant-numeric: tabular-nums;
   color: var(--ink-muted);
 }

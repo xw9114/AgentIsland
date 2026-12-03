@@ -42,13 +42,21 @@
   --mood-idle-shadow: rgba(75, 85, 99, 0.15);
 
   /* Expressive 20x20 linear SVG face masks */
-  --face-smile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='10' cy='10' r='8' stroke='black' stroke-width='1.75'/%3E%3Ccircle cx='7.2' cy='8.3' r='1.15' fill='black'/%3E%3Ccircle cx='12.8' cy='8.3' r='1.15' fill='black'/%3E%3Cpath d='M6.8 12.1c.8 1.5 2 2.2 3.2 2.2s2.4-.7 3.2-2.2' stroke='black' stroke-width='1.75' stroke-linecap='round'/%3E%3C/svg%3E");
-  --face-work-smile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='7.4' cy='8.6' r='1.15' fill='black'/%3E%3Ccircle cx='12.6' cy='8.6' r='1.15' fill='black'/%3E%3Cpath d='M8.1 12.1c.55.9 1.25 1.3 1.9 1.3s1.35-.4 1.9-1.3' stroke='black' stroke-width='1.65' stroke-linecap='round'/%3E%3C/svg%3E");
-  --face-work-think: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='7.4' cy='8.6' r='1.15' fill='black'/%3E%3Ccircle cx='12.6' cy='8.6' r='1.15' fill='black'/%3E%3Cpath d='M8.2 12.7c.95-.18 2.05-.58 2.95-1.15' stroke='black' stroke-width='1.65' stroke-linecap='round'/%3E%3C/svg%3E");
-  --face-progress-ring: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='10' cy='10' r='8' stroke='black' stroke-opacity='0.24' stroke-width='1.85'/%3E%3Cpath d='M10 2A8 8 0 1 1 6 16.93' stroke='black' stroke-width='1.85' stroke-linecap='round'/%3E%3C/svg%3E");
-  --face-err: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='10' cy='10' r='8' stroke='black' stroke-width='1.75'/%3E%3Cpath d='M6 7l2.4 2.4M8.4 7L6 9.4M11.6 7L14 9.4M14 7l-2.4 2.4' stroke='black' stroke-width='1.55' stroke-linecap='round'/%3E%3Cpath d='M6.8 14.2c.8-1.4 2-2.1 3.2-2.1s2.4.7 3.2 2.1' stroke='black' stroke-width='1.75' stroke-linecap='round'/%3E%3C/svg%3E");
-  --face-sad: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='10' cy='10' r='8' stroke='black' stroke-width='1.75'/%3E%3Ccircle cx='7.2' cy='8.3' r='1.15' fill='black'/%3E%3Ccircle cx='12.8' cy='8.3' r='1.15' fill='black'/%3E%3Cpath d='M6.8 14.1c.8-1.5 2-2.2 3.2-2.2s2.4.7 3.2 2.2' stroke='black' stroke-width='1.75' stroke-linecap='round'/%3E%3C/svg%3E");
-  --face-calm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='10' cy='10' r='8' stroke='black' stroke-width='1.75'/%3E%3Cpath d='M6.1 8.8c.55.7 1.65.7 2.2 0' stroke='black' stroke-width='1.65' stroke-linecap='round'/%3E%3Cpath d='M11.7 8.8c.55.7 1.65.7 2.2 0' stroke='black' stroke-width='1.65' stroke-linecap='round'/%3E%3Cpath d='M7.6 13.1h4.8' stroke='black' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E");
+  --face-smile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='10' cy='10' r='8' stroke='black' stroke-width='1.8'/%3E%3Ccircle cx='7.2' cy='8.3' r='1.15' fill='black'/%3E%3Ccircle cx='12.8' cy='8.3' r='1.15' fill='black'/%3E%3Cpath d='M6.8 12.1c.8 1.5 2 2.2 3.2 2.2s2.4-.7 3.2-2.2' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+  --face-work-smile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='7.5' cy='8.8' r='1.15' fill='black'/%3E%3Ccircle cx='12.5' cy='8.8' r='1.15' fill='black'/%3E%3Cpath d='M8.2 12.1c.5.85 1.15 1.25 1.8 1.25s1.3-.4 1.8-1.25' stroke='black' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E");
+  --face-work-think: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='7.5' cy='8.8' r='1.15' fill='black'/%3E%3Ccircle cx='12.5' cy='8.8' r='1.15' fill='black'/%3E%3Cpath d='M8.2 12.7c.95-.18 2.05-.58 2.95-1.15' stroke='black' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E");
+  --face-progress-ring: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='10' cy='10' r='8' stroke='black' stroke-opacity='0.28' stroke-width='2.05'/%3E%3Cpath d='M10 2A8 8 0 1 1 7.26 17.52' stroke='black' stroke-width='2.05' stroke-linecap='round'/%3E%3C/svg%3E");
+  --face-err: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='10' cy='10' r='8' stroke='black' stroke-width='1.8'/%3E%3Cpath d='M6 7l2.4 2.4M8.4 7L6 9.4M11.6 7L14 9.4M14 7l-2.4 2.4' stroke='black' stroke-width='1.55' stroke-linecap='round'/%3E%3Cpath d='M6.8 14.2c.8-1.4 2-2.1 3.2-2.1s2.4.7 3.2 2.1' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+  --face-sad: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='10' cy='10' r='8' stroke='black' stroke-width='1.8'/%3E%3Ccircle cx='7.2' cy='8.3' r='1.15' fill='black'/%3E%3Ccircle cx='12.8' cy='8.3' r='1.15' fill='black'/%3E%3Cpath d='M6.8 14.1c.8-1.5 2-2.2 3.2-2.2s2.4.7 3.2 2.2' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+  --face-calm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none'%3E%3Ccircle cx='10' cy='10' r='8' stroke='black' stroke-width='1.8'/%3E%3Cpath d='M6.1 8.8c.55.7 1.65.7 2.2 0' stroke='black' stroke-width='1.65' stroke-linecap='round'/%3E%3Cpath d='M11.7 8.8c.55.7 1.65.7 2.2 0' stroke='black' stroke-width='1.65' stroke-linecap='round'/%3E%3Cpath d='M7.6 13.1h4.8' stroke='black' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E");
+
+  /* Monochrome 14x14 linear chrome icon masks (replaces mismatched text/emoji glyphs) */
+  --ico-plus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M8 3.2v9.6M3.2 8h9.6' stroke='black' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+  --ico-reload: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M13.2 8a5.2 5.2 0 1 1-1.5-3.7M13.2 2.8v2.8h-2.8' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --ico-pin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M9.8 2.4 13.6 6.2l-1.3 1.3-1.2-.4-2.4 2.4.5 2-1.1 1.1-2.3-2.3-3 3-.9-.9 3-3-2.3-2.3 1.1-1.1 2 .5 2.4-2.4-.4-1.2z' stroke='black' stroke-width='1.35' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --ico-pin-on: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M5.5 2.5h5v1.4l-1.1 1.2v3l1.7 1.4v1.1H8.7v3.1L8 14.5l-.7-.8v-3.1H4.9V9.5l1.7-1.4v-3L5.5 3.9z' fill='black'/%3E%3C/svg%3E");
+  --ico-close: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6' stroke='black' stroke-width='1.55' stroke-linecap='round'/%3E%3C/svg%3E");
+  --ico-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4.5 6.2L8 9.8l3.5-3.6' stroke='%23888890' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 
   /* Capsule chrome — calibrated to stay crisp over both dark terminals & light pages */
   --dk-shell-bg: rgba(24, 24, 27, 0.94);
@@ -56,6 +64,9 @@
   --dk-shell-highlight: rgba(255, 255, 255, 0.08);
   --dk-shell-shadow: 0 8px 24px rgba(0, 0, 0, 0.24), 0 2px 6px rgba(0, 0, 0, 0.14);
   --dk-card-bg: rgba(26, 26, 30, 0.97);
+  --dk-cta-bg: #f1efe9;
+  --dk-cta-fg: #141412;
+  --dk-cta-hover: #ffffff;
   --dk-scroll-thumb: rgba(255, 255, 255, 0.24);
   --dk-scroll-thumb-hover: rgba(255, 255, 255, 0.42);
 }
@@ -67,6 +78,9 @@
     --dk-shell-highlight: rgba(255, 255, 255, 0.92);
     --dk-shell-shadow: 0 8px 24px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.06);
     --dk-card-bg: rgba(255, 255, 255, 0.98);
+    --dk-cta-bg: #1c1b18;
+    --dk-cta-fg: #fdfcfa;
+    --dk-cta-hover: #32302b;
     --dk-scroll-thumb: rgba(15, 23, 42, 0.20);
     --dk-scroll-thumb-hover: rgba(15, 23, 42, 0.36);
   }
@@ -242,13 +256,30 @@ body[data-edge][data-side] #wrap > #dock.empty {
   height: 24px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: 7px;
   background: transparent;
-  color: var(--ink-secondary);
-  font-size: 13px;
+  color: var(--ink-muted);
+  font-size: 0;
   line-height: 1;
   transition: background-color var(--t-fast) ease, color var(--t-fast) ease, transform 0.15s ease;
 }
+
+.dk-icon::before {
+  content: "";
+  width: 13px;
+  height: 13px;
+  display: block;
+  background-color: currentColor;
+  -webkit-mask: var(--ico-plus) center / 13px 13px no-repeat;
+  mask: var(--ico-plus) center / 13px 13px no-repeat;
+}
+
+#add::before { -webkit-mask-image: var(--ico-plus); mask-image: var(--ico-plus); }
+#refresh::before { -webkit-mask-image: var(--ico-reload); mask-image: var(--ico-reload); }
+#pin::before { -webkit-mask-image: var(--ico-pin); mask-image: var(--ico-pin); }
+#pin[aria-pressed="true"]::before { -webkit-mask-image: var(--ico-pin-on); mask-image: var(--ico-pin-on); }
+#hide::before,
+#card-close::before { -webkit-mask-image: var(--ico-close); mask-image: var(--ico-close); }
 
 .dk-icon:hover {
   background: var(--surface-hover);
@@ -256,20 +287,16 @@ body[data-edge][data-side] #wrap > #dock.empty {
 }
 
 .dk-icon:active {
-  transform: scale(0.93);
+  transform: scale(0.92);
 }
 
 #pin[aria-pressed="true"] {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--surface-active);
+  color: var(--ink-primary);
 }
 
 #pin[aria-pressed="true"]:hover {
-  background: var(--accent-soft-strong);
-}
-
-#hide {
-  font-size: 15px;
+  background: var(--surface-hover);
 }
 
 #hide:hover {
@@ -285,6 +312,11 @@ body[data-edge][data-side] #wrap > #dock.empty {
   padding: 2px 1px;
   scroll-behavior: smooth;
   overscroll-behavior: contain;
+}
+
+#rows:has(> .dk-row:nth-child(5)) {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 18px), transparent 100%);
 }
 
 #rows::-webkit-scrollbar {
@@ -337,7 +369,8 @@ body[data-edge][data-side] #wrap > #dock.empty {
 
 #dock.open .dk-row {
   justify-content: flex-start;
-  padding: 9px 11px 9px 10px;
+  gap: 10px;
+  padding: 9px 10px 9px 11px;
 }
 
 .dk-row:hover {
@@ -620,6 +653,7 @@ body[data-edge][data-side] #wrap > #dock.empty {
   flex: none;
   width: 20px;
   height: 20px;
+  margin-left: -2px;
   padding: 0;
   border: 0;
   border-radius: 6px;
@@ -634,14 +668,20 @@ body[data-edge][data-side] #wrap > #dock.empty {
   transition: opacity 0.16s ease, background-color 0.16s ease, transform 0.14s ease;
 }
 
-.dk-star.on {
-  opacity: 0.55;
-}
-
 .dk-row:hover .dk-star,
 .dk-row:focus-within .dk-star,
 .dk-star:focus-visible {
-  opacity: 0.85;
+  opacity: 0.78;
+}
+
+.dk-star.on {
+  opacity: 0;
+}
+
+.dk-row:hover .dk-star.on,
+.dk-row:focus-within .dk-star.on,
+.dk-star.on:focus-visible {
+  opacity: 0.92;
 }
 
 .dk-star:hover {
@@ -703,11 +743,22 @@ body[data-side="left"] #card.dk-card {
   transition: border-color var(--t-fast) ease, box-shadow var(--t-fast) ease;
 }
 
+#card .dk-field select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 26px;
+  background-image: var(--ico-chevron);
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 14px 14px;
+  text-overflow: ellipsis;
+}
+
 #card .dk-field input:focus,
 #card .dk-field select:focus {
   outline: none;
-  border-color: var(--accent-border);
-  box-shadow: 0 0 0 2px var(--focus-ring);
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ink-primary) 12%, transparent);
 }
 
 #card .dk-card-msg {
@@ -724,13 +775,13 @@ body[data-side="left"] #card.dk-card {
   border-radius: 10px;
   font-size: 12.5px;
   font-weight: 600;
-  background: var(--accent);
-  color: var(--ink-on-accent);
+  background: var(--dk-cta-bg);
+  color: var(--dk-cta-fg);
   transition: background-color var(--t-fast) ease, transform 0.14s ease;
 }
 
 #card .dk-primary:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: var(--dk-cta-hover);
   transform: translateY(-1px);
 }
 

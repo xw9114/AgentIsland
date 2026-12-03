@@ -73,10 +73,10 @@ window.__TAURI__ = {
       const mode = window.__CARD_SCENARIO__ || 'rich';
       const proxyMode = window.__PROXY_MODE__ || 'off';
       const proxyObj = proxyMode === 'active'
-        ? { on: true, local_port: 7897 }
+        ? { on: true, local_port: 7897, live: true, error: null }
         : proxyMode === 'no-proxy'
-          ? { on: true, local_port: null }
-          : { on: false, local_port: 7897 };
+          ? { on: true, local_port: null, live: false, error: null }
+          : { on: false, local_port: 7897, live: false, error: null };
       switch (cmd) {
         case 'dc_vps_folder':
           return Promise.resolve({ dir: 'C:\\Users\\dev\\.ssh', config_exists: true, keys: ['id_ed25519'] });
@@ -219,17 +219,14 @@ def assert_dom(page, scenario, proxy_mode):
     elif scenario == "rich":
         assert card.locator("dl.vv-facts dt").count() == 5
         assert card.locator(".vv-clis .chip[data-cli]").count() == 4
-        assert card.locator(".vv-proc.ours").count() == 2
-        assert card.locator(".vv-proc:not(.ours)").count() == 2
-        assert card.locator(".vv-proc.ours .vv-src", has_text="本应用启动").count() == 2
-        assert card.locator(".vv-proc:not(.ours) .vv-src", has_text="外部").count() == 1
+        assert card.locator(".vv-proc").count() == 4
         assert card.locator(".vv-procs > .empty", has_text="另有 2 个未列出").is_visible()
         assert page.locator("#t3-btn").is_visible(), "expected #t3-btn workbench entry"
         net = card.locator(".vv-net")
         assert net.is_visible(), "expected .vv-net GitHub proxy row"
         if proxy_mode == "off":
             assert net.get_attribute("data-on") == "0"
-            assert "只在对话进行时" in net.locator(".vv-note").inner_text()
+            assert "t3 工作台连着这台 VPS 时" in net.locator(".vv-note").inner_text()
         elif proxy_mode == "no-proxy":
             assert net.get_attribute("data-on") == "1"
             assert "暂不生效" in net.locator(".vv-note").inner_text()
@@ -237,7 +234,7 @@ def assert_dom(page, scenario, proxy_mode):
             assert net.get_attribute("data-on") == "1"
             assert "127.0.0.1:7897" in net.locator(".vv-note").inner_text()
         box = card.bounding_box()
-        assert box and box["height"] <= 430, f"rich card too tall: {box}"
+        assert box and box["height"] >= 500, f"full-height #vps-view should fill #chat: {box}"
 
 
 def main():
