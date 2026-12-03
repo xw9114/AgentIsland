@@ -7,6 +7,7 @@
 
 pub mod approval;
 pub mod commands;
+pub mod github_proxy;
 pub mod providers;
 pub mod relay;
 pub mod secrets;

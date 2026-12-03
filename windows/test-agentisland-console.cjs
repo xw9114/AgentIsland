@@ -158,8 +158,13 @@ test('durations and usage read short', () => {
 });
 
 test('the GitHub-through-this-machine switch says what it does', () => {
-  assert.match(C.githubProxyNote({ on: false, local_port: 7897 }), /借本机代理访问 GitHub/);
-  assert.equal(C.githubProxyNote({ on: true, local_port: null }), '本机没有开启系统代理（或不在本机），暂不生效');
-  assert.equal(C.githubProxyNote({ on: true, local_port: 7897 }), '生效中：git → github.com 经本机 127.0.0.1:7897');
+  assert.match(C.githubProxyNote({ on: false, local_port: 7897 }), /t3 工作台连着这台 VPS 时.*借本机代理访问 GitHub.*关掉即删除/);
+  assert.equal(C.githubProxyNote({ on: true, local_port: null, live: false }), '本机没有开启系统代理（或不在本机），暂不生效');
+  assert.equal(C.githubProxyNote({ on: true, local_port: 7897, live: true }), '生效中：git → github.com 经本机 127.0.0.1:7897');
+  assert.match(C.githubProxyNote({ on: true, local_port: 7897, live: false }), /^已开启：打开这台 VPS 的 t3 工作台后生效/, 'on, waiting for t3');
+  assert.equal(C.githubProxyNote({ on: true, local_port: 7897, live: false, error: 'git there already has a proxy for GitHub (http://192.0.2.10:3128); it is left as it is' }),
+    '没有生效：这台 VPS 的 git 已经给 GitHub 设了代理（http://192.0.2.10:3128），没有改动它', 'the user\'s own proxy is named, not replaced');
+  assert.equal(C.githubProxyNote({ on: true, local_port: 7897, error: 'git is not installed on the VPS' }), '没有生效：这台 VPS 上没有安装 git');
+  assert.equal(C.zhError("the line in the VPS's ~/.gitconfig stays: timed out after 30s"), 'VPS 的 ~/.gitconfig 里那一行没能删掉（开关已关）：timed out after 30s');
   assert.equal(C.githubProxyNote(null), '');
 });

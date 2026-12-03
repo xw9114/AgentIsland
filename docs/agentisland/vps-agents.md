@@ -111,31 +111,32 @@
 - npm 改用 `https://registry.npmmirror.com/`（原 `~/.npmrc` 已备份为 `~/.npmrc.bak-agentisland-<日期>`）。查一次包从几分钟降到约 1 秒；
 - pip 在腾讯云上默认已经指向内网镜像 `mirrors.tencentyun.com`，不用改。
 
-**GitHub：借本机的代理**（`src/dc/vps/tunnel.rs`）
+**GitHub：借本机的代理，跟着 t3 的隧道走**（`src/dc/github_proxy.rs`、`src/dc/vps/tunnel.rs`）
 
-> 暂停（2026-12-02）：它只接在控制台自带对话的 ssh 上，对话删掉后没有地方用它。卡片上的开关先隐藏（`console.js` 的 `GITHUB_PROXY_SHOWN`），配置项 `vps_github_proxy`、`dc_vps_github_proxy_set`、隧道参数和 git 环境变量的代码与单测都保留，等改到 t3 的转发和 `t3 serve` 的环境上再打开。下面是它当时的做法。
+> 2026-12-02 曾随控制台自带的对话一起暂停；2026-12-03 改为跟着 t3 工作台的隧道，开关重新显示。最初的做法（每轮对话的 ssh 带 `-R`，远程命令前加 git 环境变量）在这之前的 git 历史里。
 
-- **开关**：VPS 卡片上的「经本机代理访问 GitHub」，按 VPS 分别保存在应用配置的 `vps_github_proxy` 里，默认关闭。
-- **本机代理端口**：从 Windows 系统代理设置（`Internet Settings` 的 `ProxyEnable` / `ProxyServer`）读取。只认本机回环地址：`127.0.0.1:7897`、`localhost:…`，以及分协议写法中 `https=` 的那一项。系统代理关闭或者指向别的机器时，开关显示「暂不生效」。
-- **怎么生效**：开关打开的 VPS 上，每一轮 AI 对话的 ssh 会：
-  - 多带一条 `-R 127.0.0.1:<随机 41000–48999>:127.0.0.1:<本机端口>`，每轮单独选一个端口，同一台 VPS 上的两个对话互不影响；
-  - 远程命令前面加上 `env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.proxy GIT_CONFIG_VALUE_0=http://127.0.0.1:<端口>`（git 2.31 以上支持）。
-
-  这一轮结束，隧道就随 ssh 一起断开。
-- **只让 GitHub 走隧道**：只有 git 访问 `https://github.com/` 走本机代理，不设 `HTTPS_PROXY` / `ALL_PROXY`。npm、pip 走镜像，模型 API（中转站）直连，release 文件和 raw 文件也直连。VPS 上不装任何软件、不写任何文件、不开放任何对外端口。对外看就是你和服务器之间的一条 ssh 连接，和日常管理服务器一样。
-- **Codex 的沙箱**：Codex 在「可改文件」档位（`workspace-write`）下禁止它执行的命令联网，连 `127.0.0.1` 也连不上（实测 0 毫秒被拒）。所以开关打开时，「可改文件」档位会额外加上 `-c sandbox_workspace_write.network_access=true`，续聊时也一样。「只读」档位保持不联网。Claude Code 和 Gemini CLI 不限制命令联网，不需要这个参数。
+- **开关**：控制台 VPS 卡片上的「经本机代理访问 GitHub」，按 VPS 分别保存在应用配置的 `vps_github_proxy` 里，默认关闭。只开隧道的主机（`SessionType none`）不能开。
+- **本机代理端口**：从 Windows 系统代理设置（`Internet Settings` 的 `ProxyEnable` / `ProxyServer`）读取。只认本机回环地址：`127.0.0.1:7897`、`localhost:…`，以及分协议写法中 `https=` 的那一项。系统代理关闭或者指向别的机器时，卡片显示「暂不生效」。
+- **什么时候生效**：这台 VPS 的 t3 工作台连上时（`dc_t3_connect` 建好 t3 的转发之后，在后台线程里做，不拖慢窗口打开），或者 t3 已经连着、这时打开开关。关掉 t3 窗口或退出应用时转发断开。
+- **怎么生效**：
+  - 单独起一个 `ssh -N -R 127.0.0.1:0:127.0.0.1:<本机端口> <alias>`，和 t3 的转发分开，失败了也不影响 t3。端口写 0，由 VPS 挑一个空闲的回环端口，ssh 在 stderr 上报告 `Allocated port N`（命令行强制 `LogLevel=INFO`，不受 config 影响）。所以不会和 VPS 上已有的端口冲突，也不用猜。
+  - 再登录一次，在 VPS 的 `~/.gitconfig` 里写 `http.https://github.com/.proxy = http://127.0.0.1:N`，旁边写一条我们自己的标记 `agentisland.githubproxy`（值相同）。t3 和它启动的 AI 是常驻进程，环境变量只在启动时读一次；写进 git 的全局配置，正在跑的 t3、AI 和你自己 ssh 上去用的 git 都立刻生效，不用重启 t3（用户 2026-12-03 选定）。
+  - 每次连上都重写这一行（端口可能变）。同一台 VPS 的转发还活着、本机代理端口也没变时，直接复用，不再登录。
+- **不抢用户自己的设置**：VPS 上已经为 GitHub 设了代理、而且不是我们写的（和标记对不上），就不改动，卡片上显示「没有生效：这台 VPS 的 git 已经给 GitHub 设了代理（…），没有改动它」。删除时也只删值和标记一致的那一行，再删掉因此变空的 `[agentisland]`、`[http "https://github.com/"]` 两节。
+- **关掉开关**：断开转发，并登录 VPS 删掉那一行。VPS 连不上时，开关照样关掉，提示「VPS 的 ~/.gitconfig 里那一行没能删掉」，下次打开再关一次即可。
+- **副作用（用户已确认）**：开关开着、t3 没连着（窗口关了、应用退出、电脑关机）时，那一行还在，VPS 上的 git 访问 GitHub 会立刻报「连接被拒绝」，而不是慢慢超时。需要直连时关掉开关。
+- **只让 GitHub 走隧道**：只有 git 访问 `https://github.com/` 走本机代理，不设 `HTTPS_PROXY` / `ALL_PROXY`。npm、pip 走镜像，模型 API（中转站）直连，release 文件和 raw 文件也直连。VPS 上不装任何软件、不开放任何对外端口，只改 `~/.gitconfig` 里我们自己的那一行。对外看就是你和服务器之间的一条 ssh 连接。
+- **Codex 的沙箱**：旧做法里，Codex 在「可改文件」档位（`workspace-write`）下连 `127.0.0.1` 都会被拦，要额外放开命令联网。t3 里 Codex 的沙箱档位由 t3 自己设置，在 t3 会话里经过这条隧道访问 GitHub 还没有实测。
 - **限制**：依赖你的电脑开着、系统代理在线；速度受你家上行带宽限制。所以适合 clone 仓库、拉几次 git 这种小流量；大文件请用「本机代下载再上传」的方式，和一键安装 t3 相同。
 
 **验证**：
 - 单测：
   - 系统代理字符串解析（只认本机地址）；
-  - 隧道参数和 git 环境变量（不出现 `HTTPS_PROXY` / `ALL_PROXY`）；
-  - 执行器只在借出代理时，才加 `-R` 和包装远程命令；
-  - Codex 只在「可改文件」且借出代理时，才放开命令联网（续聊同样）；只读档位和 Claude 不受影响；
-  - 卡片说明文字。
-- 真机（<国内 VPS>，直连 GitHub 超时）：
-  - `live_git_reaches_github_through_the_forward`：经过隧道，`git ls-remote https://github.com/git/git HEAD` 在 8 秒内返回；
-  - `live_real_agent_reaches_github`：真实 Codex 通过应用的对话链路，自己执行 `git ls-remote` 并拿到 HEAD。「完全放行」和「可改文件」两个档位都通过；加上联网参数之前，「可改文件」档位会被沙箱拦下。
+  - 转发参数（远端端口 0、`LogLevel=INFO`、`ExitOnForwardFailure`）和 `Allocated port` 的解析；
+  - 写入和删除脚本在本机真实 git、临时 HOME 下跑一遍：写入、换端口重写、删除后不留空节；用户自己的代理既不被覆盖也不被删除；
+  - 卡片说明文字（未开、无本机代理、等 t3、生效中、失败原因的中文）。
+- 真机（<国内 VPS>，直连 GitHub 超时）：`live_git_reaches_github_through_the_forward`：建转发、写配置后，VPS 上 `git ls-remote https://github.com/git/git HEAD` 拿到 HEAD；再关掉，`~/.gitconfig` 里不留我们的东西。2026-12-03 实测：转发和配置约 6 秒，整轮约 14 秒；同一天这台 VPS 直连 GitHub 也能成功，约 10 秒（以前会超时），所以这条隧道主要是兜底，直连时好时坏的机器上才看得出差别。
+- 真机安装：`live_install_from_here`（`t3_commands.rs`，与浮窗的「一键安装 t3」同一段代码 `install_on`）：2026-12-03 在这台国内 VPS 上装好 t3 0.1.13，共 87 秒（安装包取自本机缓存，上传约 60 秒）。
 
 ## 4.8 屏幕右边缘的 VPS 悬浮窗
 
@@ -175,7 +176,7 @@
   - 悬浮窗右键菜单：打开 t3code 工作台；在控制台中打开（文件、状态）；ssh 终端。
   - 控制台右栏只剩这台 VPS 的状态卡片和「打开 t3code 工作台」按钮。
 - **去掉的部分**：控制台里的单聊、分工、一起做，以及 @点名、审阅闸门、对话历史，还有把文件拖进对话框插入路径的功能。DOM 锚点 `#history-btn #new-chat #crew #setup #log #composer #mention #msg #stop #send` 已删除，UI 契约测试同步更新。
-- **后端也已删除**（2026-12-02，用户确认 t3 的效果之后）：群聊的后端（`vps/{agents,chat,runner,store}.rs`、`dc_chat_*` 命令、灵动岛上的 VPS 会话、退出时的清理）、console.js 里只服务于群聊的纯函数和单测、悬浮窗里「运行中的对话 / 最近结果」（`dc_chat_list` 永远为空），以及快照里的 pid 文件对应。4.7 节的「经本机代理访问 GitHub」随之暂停，开关先隐藏。
+- **后端也已删除**（2026-12-02，用户确认 t3 的效果之后）：群聊的后端（`vps/{agents,chat,runner,store}.rs`、`dc_chat_*` 命令、灵动岛上的 VPS 会话、退出时的清理）、console.js 里只服务于群聊的纯函数和单测、悬浮窗里「运行中的对话 / 最近结果」（`dc_chat_list` 永远为空），以及快照里的 pid 文件对应。4.7 节的「经本机代理访问 GitHub」随之暂停，2026-12-03 改为跟着 t3 的隧道后恢复。
 - **文件**：
   - 给 AI 看的小文件：直接用 t3 对话框的「+」。它会上传到 t3 服务端，作为这条消息的附件，有大小和数量上限。
   - 放进 VPS 目录的文件：仍然用控制台的双栏拖动传输。下一步计划在 t3 窗口右侧浮窗里加拖放上传，t3 的远程页面本身无法扩展。

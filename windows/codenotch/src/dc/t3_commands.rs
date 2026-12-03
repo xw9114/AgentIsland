@@ -229,6 +229,16 @@ fn connect(app: &AppHandle, alias: &str, repair: bool) -> Result<(), String> {
 
     tell(app, alias, "tunnel", "");
     forward(&config, alias, port)?;
+    // GitHub through this machine, when this VPS has it on: beside the tunnel, never holding up
+    // the window (its outcome shows on the console's card)
+    if lends_github(app, alias) {
+        let (c, a) = (config.clone(), alias.to_string());
+        std::thread::spawn(move || {
+            if let Err(e) = crate::dc::github_proxy::up(&c, &a) {
+                crate::applog(&format!("github proxy for t3: {e}"));
+            }
+        });
+    }
 
     // Signed in on this origin before, and still the same origin
     let paired = links.hosts.get(alias).map(|h| h.paired && h.port == port).unwrap_or(false);
@@ -268,6 +278,15 @@ pub fn follow(app: &AppHandle, alias: &str) {
     }
     *pending().lock().unwrap() = Some(alias.to_string());
     let _ = app.emit("dc://t3-pick", alias);
+}
+
+fn lends_github(app: &AppHandle, alias: &str) -> bool {
+    app.state::<AppState>().cfg.lock().unwrap().vps_github_proxy.iter().any(|a| a == alias)
+}
+
+/// Whether this VPS's t3 forward runs now (the GitHub switch starts its own forward only then).
+pub fn tunnel_up(alias: &str) -> bool {
+    tunnels().lock().unwrap().get_mut(alias).map(|t| matches!(t.child.try_wait(), Ok(None))).unwrap_or(false)
 }
 
 /// Makes sure 127.0.0.1:`port` here reaches the VPS's t3: reuses a live forward, else starts one.
@@ -459,17 +478,21 @@ fn install(app: &AppHandle, alias: &str) -> Result<(), String> {
     let _busy = Busy(alias.to_string());
     let dir = folder(app);
     vps::command_host(&dir, alias)?;
-    let config = vps::config_file(&dir);
-    let remote = |cmd: &str, stdin: Option<&str>, secs: u64| with_retry(|| shell::run(&shell::ssh_exe(), &shell::ssh_args(&config, alias, cmd), stdin.map(str::as_bytes), Duration::from_secs(secs)));
+    install_on(&vps::config_file(&dir), alias, &|stage: &str, msg: &str| tell(app, alias, stage, msg))
+}
 
-    tell(app, alias, "install-check", "");
+/// The install itself, telling `say(stage, message)` how far it is: the picker, or a live test.
+fn install_on(config: &std::path::Path, alias: &str, say: &dyn Fn(&str, &str)) -> Result<(), String> {
+    let remote = |cmd: &str, stdin: Option<&str>, secs: u64| with_retry(|| shell::run(&shell::ssh_exe(), &shell::ssh_args(config, alias, cmd), stdin.map(str::as_bytes), Duration::from_secs(secs)));
+
+    say("install-check", "");
     let o = remote("sh -s", Some(t3::PREFLIGHT), 30)?;
     if o.stdout.is_empty() && !o.ok() {
         return Err(o.error_line());
     }
     let platform = t3::parse_preflight(&String::from_utf8_lossy(&o.stdout))?;
 
-    tell(app, alias, "install-download", "");
+    say("install-download", "");
     let http = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(15)).timeout_read(Duration::from_secs(60)).build();
     let latest = http.get(&format!("{}/latest", t3::RELEASES)).set("Accept", "application/json").call().map_err(|e| format!("GitHub: {e}"))?;
     let version = t3::parse_latest(&latest.into_string().map_err(|e| e.to_string())?)?;
@@ -482,7 +505,7 @@ fn install(app: &AppHandle, alias: &str) -> Result<(), String> {
     std::fs::write(cache.join("SHA256SUMS"), &sums).map_err(|e| e.to_string())?;
     let file = cache.join(&archive);
     if sha256_of(&file).as_deref() != Some(want.as_str()) {
-        download(app, alias, &http, &format!("{base}/{archive}"), &file, &want)?;
+        download(say, &http, &format!("{base}/{archive}"), &file, &want)?;
     }
     let script = http.get(t3::INSTALL_SH).call().map_err(|e| format!("t3.codes: {e}"))?.into_string().map_err(|e| e.to_string())?;
     if !script.starts_with("#!/bin/sh") {
@@ -491,10 +514,10 @@ fn install(app: &AppHandle, alias: &str) -> Result<(), String> {
     let setup = t3::place_script(&version, &archive, &sums, &script)?;
 
     // The archive goes through ssh's stdin, so the picker can show how far it is
-    tell(app, alias, "install-upload", "");
+    say("install-upload", "");
     let mut tries = 0;
     loop {
-        match upload(app, alias, &config, &file, &archive) {
+        match upload(say, alias, config, &file, &archive) {
             Err(e) if t3::retryable(&e) && tries < 2 => {
                 tries += 1;
                 std::thread::sleep(Duration::from_secs(3 * tries));
@@ -503,19 +526,19 @@ fn install(app: &AppHandle, alias: &str) -> Result<(), String> {
         }
     }
 
-    tell(app, alias, "install-setup", "");
+    say("install-setup", "");
     let o = remote("sh -s", Some(&setup), 300)?;
     if o.stdout.is_empty() && !o.ok() {
         return Err(format!("t3 setup: {}", o.error_line()));
     }
     t3::parse_place(&String::from_utf8_lossy(&o.stdout), &version)?;
-    tell(app, alias, "installed", &version);
+    say("installed", &version);
     Ok(())
 }
 
 /// Sends `file` to the VPS's upload folder through `ssh … cat > …`, telling the picker the
 /// percentage as the bytes go out (scp says nothing without a terminal).
-fn upload(app: &AppHandle, alias: &str, config: &std::path::Path, file: &std::path::Path, archive: &str) -> Result<(), String> {
+fn upload(say: &dyn Fn(&str, &str), alias: &str, config: &std::path::Path, file: &std::path::Path, archive: &str) -> Result<(), String> {
     use std::io::Write;
     let total = std::fs::metadata(file).map_err(|e| e.to_string())?.len().max(1);
     let mut cmd = Command::new(shell::ssh_exe());
@@ -553,7 +576,7 @@ fn upload(app: &AppHandle, alias: &str, config: &std::path::Path, file: &std::pa
         sent += n as u64;
         if shown.elapsed() > Duration::from_millis(700) {
             shown = Instant::now();
-            tell(app, alias, "install-upload", &format!("{}%", sent * 100 / total));
+            say("install-upload", &format!("{}%", sent * 100 / total));
         }
     }
     drop(input); // EOF: the remote cat finishes and ssh exits
@@ -605,7 +628,7 @@ fn hex(bytes: &[u8]) -> String {
 
 /// Downloads `url` to `dest` (through a .part file), telling the picker the percentage, and keeps
 /// it only when its SHA-256 is `want`.
-fn download(app: &AppHandle, alias: &str, http: &ureq::Agent, url: &str, dest: &std::path::Path, want: &str) -> Result<(), String> {
+fn download(say: &dyn Fn(&str, &str), http: &ureq::Agent, url: &str, dest: &std::path::Path, want: &str) -> Result<(), String> {
     use std::io::Write;
     let resp = http.get(url).call().map_err(|e| format!("GitHub: {e}"))?;
     let total: u64 = resp.header("Content-Length").and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -629,7 +652,7 @@ fn download(app: &AppHandle, alias: &str, http: &ureq::Agent, url: &str, dest: &
                 Some(pct) => format!("{pct}%"),
                 None => format!("{} MB", got >> 20), // no Content-Length
             };
-            tell(app, alias, "install-download", &msg);
+            say("install-download", &msg);
         }
     }
     drop(out);
@@ -644,7 +667,7 @@ fn download(app: &AppHandle, alias: &str, http: &ureq::Agent, url: &str, dest: &
 /// handle closes, which Windows does when the app ends — also by a crash or from Task Manager,
 /// when `close_tunnels` never runs (seen: a killed app left its ssh forward behind).
 #[cfg(windows)]
-fn bind_to_app(child: &Child) {
+pub(crate) fn bind_to_app(child: &Child) {
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::System::JobObjects::{
@@ -670,12 +693,13 @@ fn bind_to_app(child: &Child) {
 }
 
 #[cfg(not(windows))]
-fn bind_to_app(_child: &Child) {}
+pub(crate) fn bind_to_app(_child: &Child) {}
 
-/// Ends every forward (the window closed, or the app quits). `t3 serve` keeps running on the VPS,
-/// with its threads, until it is stopped there.
+/// Ends every forward (the window closed, or the app quits), GitHub's too. `t3 serve` keeps
+/// running on the VPS, with its threads, until it is stopped there.
 pub fn close_tunnels() {
     stop_callback();
+    crate::dc::github_proxy::close_all();
     let Some(map) = tunnels().lock().ok().map(|mut m| std::mem::take(&mut *m)) else { return };
     for (_, mut t) in map {
         let _ = t.child.kill();
@@ -686,6 +710,28 @@ pub fn close_tunnels() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Real VPS: t3 installed from here as the picker's button does it (download here, copy over,
+    /// check and unpack there). Installs, or reinstalls the latest over itself.
+    #[test]
+    #[ignore = "installs t3 on a real VPS; set AGENTISLAND_LIVE_VPS"]
+    fn live_install_from_here() {
+        let alias = std::env::var("AGENTISLAND_LIVE_VPS").expect("set AGENTISLAND_LIVE_VPS=<alias>");
+        let config = vps::config_file(&vps::vps_dir(None));
+        let started = Instant::now();
+        let last = Mutex::new(String::new());
+        let r = install_on(&config, &alias, &|stage: &str, msg: &str| {
+            let line = format!("{stage} {msg}");
+            let mut l = last.lock().unwrap();
+            // Percentages every 0.7 s: only the stages and every tenth step
+            if !line.starts_with(l.split(' ').next().unwrap_or("")) || msg.ends_with("0%") {
+                println!("{:>6.1}s {line}", started.elapsed().as_secs_f32());
+            }
+            *l = line;
+        });
+        println!("took {:?}", started.elapsed());
+        assert_eq!(r, Ok(()));
+    }
 
     #[test]
     fn the_picker_stays_inside_the_window() {

@@ -233,25 +233,33 @@ pub fn dc_vps_active() -> Option<String> {
     ACTIVE.lock().unwrap().clone()
 }
 
-/// Whether a VPS borrows this machine's proxy for GitHub (vps/tunnel.rs), and the local proxy
-/// that would carry it (none when the system proxy is off or not on this machine).
-#[derive(Debug, Clone, Copy, Serialize)]
+/// Whether a VPS borrows this machine's proxy for GitHub (dc/github_proxy.rs), the local proxy
+/// that would carry it (none when the system proxy is off or not on this machine), whether it
+/// does right now (its t3 window is connected) and why the last try failed.
+#[derive(Debug, Clone, Serialize)]
 pub struct GithubProxy {
     pub on: bool,
     pub local_port: Option<u16>,
+    pub live: bool,
+    pub error: Option<String>,
 }
 
 fn github_proxy(app: &AppHandle, alias: &str) -> GithubProxy {
     let on = app.state::<AppState>().cfg.lock().unwrap().vps_github_proxy.iter().any(|a| a == alias);
-    GithubProxy { on, local_port: vps::tunnel::system_proxy_port() }
+    let (live, error) = crate::dc::github_proxy::state(alias);
+    GithubProxy { on, local_port: vps::tunnel::system_proxy_port(), live: on && live.is_some(), error: error.filter(|_| on) }
 }
 
-/// Lets a VPS's agents reach GitHub through this machine's proxy while they run (or stops it).
+/// Turns a VPS's GitHub-through-this-machine on or off. On: starts at once when its t3 window is
+/// connected, else with the next connect. Off: ends the forward and takes our line out of the
+/// VPS's ~/.gitconfig, which needs the VPS to answer (the setting is off either way).
 #[tauri::command]
-pub fn dc_vps_github_proxy_set(app: AppHandle, alias: String, on: bool) -> Result<GithubProxy, String> {
-    if !vps::hosts(&folder(&app))?.iter().any(|h| h.alias == alias) {
-        return Err(format!("{alias} is not in the VPS folder"));
-    }
+pub async fn dc_vps_github_proxy_set(app: AppHandle, alias: String, on: bool) -> Result<GithubProxy, String> {
+    let dir = folder(&app);
+    let a = alias.clone();
+    // Run over ssh: a tunnel-only entry cannot carry it
+    let dir2 = dir.clone();
+    blocking(move || vps::command_host(&dir2, &a).map(|_| ())).await?;
     {
         let st = app.state::<AppState>();
         let mut cfg = st.cfg.lock().unwrap();
@@ -261,6 +269,18 @@ pub fn dc_vps_github_proxy_set(app: AppHandle, alias: String, on: bool) -> Resul
         }
         crate::config::save_checked(&cfg)?;
     }
+    let config = vps::config_file(&dir);
+    let a = alias.clone();
+    blocking(move || {
+        if !on {
+            return crate::dc::github_proxy::down(&config, &a, true).map_err(|e| format!("the line in the VPS's ~/.gitconfig stays: {e}"));
+        }
+        if crate::dc::t3_commands::tunnel_up(&a) {
+            let _ = crate::dc::github_proxy::up(&config, &a); // its error shows on the card
+        }
+        Ok(())
+    })
+    .await?;
     Ok(github_proxy(&app, &alias))
 }
 

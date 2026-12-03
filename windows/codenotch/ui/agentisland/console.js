@@ -86,6 +86,10 @@
     [/^user: .*$/, '用户：Linux 用户名，比如 root 或 ubuntu'],
     [/^port: .*$/, '端口：1–65535'],
     [/^pick a key file inside the VPS folder$/, '请选择 VPS 文件夹里的密钥文件'],
+    [/^git is not installed on the VPS$/, '这台 VPS 上没有安装 git'],
+    [/^git there already has a proxy for GitHub \((.+)\); it is left as it is$/, '这台 VPS 的 git 已经给 GitHub 设了代理（$1），没有改动它'],
+    [/^the line in the VPS's ~\/\.gitconfig stays: (.+)$/, 'VPS 的 ~/.gitconfig 里那一行没能删掉（开关已关）：$1'],
+    [/^this machine's system proxy is off, or not on this machine$/, '本机没有开启系统代理（或代理不在本机）'],
     [/^.*Connection refused.*$/, '连接被拒绝（端口没开或 sshd 没运行）：$&'],
     [/^.*Permission denied \(publickey.*$/, '公钥认证失败（公钥还没放进 VPS 的 authorized_keys？）：$&'],
     [/^.*Could not resolve hostname.*$/, '解析不了主机名：$&'],
@@ -256,13 +260,16 @@
 
   /**
    * The line under the "GitHub through this machine" switch: what it does now, from
-   * {on, local_port} (dc_vps_github_proxy_set / the card's look).
+   * {on, local_port, live, error} (dc_vps_github_proxy_set / the card's look). It is carried beside
+   * the VPS's t3 tunnel, so it works while that window is connected.
    */
   function githubProxyNote(gp) {
     if (!gp) return '';
-    if (!gp.on) return 'AI 运行时，这台 VPS 上的 git 借本机代理访问 GitHub';
+    if (!gp.on) return 't3 工作台连着这台 VPS 时，让它上面的 git 借本机代理访问 GitHub（在 ~/.gitconfig 里写一行，关掉即删除）';
     if (!gp.local_port) return '本机没有开启系统代理（或不在本机），暂不生效';
-    return `生效中：git → github.com 经本机 127.0.0.1:${gp.local_port}`;
+    if (gp.error) return `没有生效：${zhError(gp.error)}`;
+    if (gp.live) return `生效中：git → github.com 经本机 127.0.0.1:${gp.local_port}`;
+    return '已开启：打开这台 VPS 的 t3 工作台后生效；没连着时，那里的 git 访问 GitHub 会直接失败';
   }
 
   const api = { githubProxyNote, durationText, usageText, vpsOverview, sortHosts, shortTime, timeAgo, visibleEntries, typeAhead, matchHost, hostDot, reachTip, reachSummary, jobLandsIn, elapsedText, zhError, formatSize, joinPath, parentPath, crumbs, AGENTS };
@@ -401,7 +408,6 @@
   // One VPS is the app's picked one (dc_vps_activate). Picking it here or in the t3 window moves
   // the focused pane there and shows a card of what runs on it right now.
 
-  const GITHUB_PROXY_SHOWN = false;
   const VIEW_FRESH_MS = 15000;   // a click within this reuses the last look (one ssh login each)
   const VIEW_REFRESH_MS = 30000; // while picked and on screen, a quiet look this often
   const viewing = new Map();     // alias → the look in flight
@@ -514,9 +520,8 @@
     t3.appendChild(actButton('在 t3code 中打开', 't3', () => invoke('dc_t3_open', { alias }).catch(e => toast(String(e), true))));
     box.appendChild(t3);
 
-    // GitHub through this machine's proxy, for a VPS whose own network cannot reach it. Hidden
-    // while nothing carries it: the console's chats did, t3 does not yet (src/dc/vps/tunnel.rs)
-    if (!GITHUB_PROXY_SHOWN) return;
+    // GitHub through this machine's proxy, for a VPS whose own network cannot reach it, carried
+    // beside its t3 tunnel (src/dc/github_proxy.rs)
     const gp = v.data.github_proxy || { on: false, local_port: null };
     const net = el('div', 'vv-net'); net.dataset.on = gp.on ? '1' : '0';
     const lab = el('label', null); const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!gp.on; cb.dataset.act = 'github-proxy';

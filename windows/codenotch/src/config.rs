@@ -203,7 +203,8 @@ pub struct Config {
     /// The VPS folder (an OpenSSH config plus keys); none = ~/.ssh.
     #[serde(default)]
     pub vps_dir: Option<String>,
-    /// VPSes whose agents reach GitHub through this machine's proxy while they run (off by default).
+    /// VPSes whose git reaches GitHub through this machine's proxy while their t3 window is connected
+    /// (off by default; dc/github_proxy.rs).
     #[serde(default)]
     pub vps_github_proxy: Vec<String>,
     /// Starred VPSes, in the order starred: the ones the VPS dock shows (and looks at every 5 min).
