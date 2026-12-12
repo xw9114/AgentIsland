@@ -158,3 +158,22 @@ test('a provider named __proto__ cannot pollute Object.prototype', () => {
   assert.equal(Object.prototype.hasOwnProperty.call(out, '__proto__'), false);
   assert.equal(out.constructor, '1');
 });
+
+test('the first-run "connect Claude Code" section shows only while offered and nothing waits for approval', () => {
+  assert.equal(I.showOnboarding({ claude_hooks: true }, []), true);
+  assert.equal(I.showOnboarding({ claude_hooks: true }, null), true);
+  assert.equal(I.showOnboarding({ claude_hooks: false }, []), false);
+  assert.equal(I.showOnboarding(null, []), false, 'before dc_onboarding answers');
+  assert.equal(I.showOnboarding({ claude_hooks: 'yes' }, []), false, 'only a real true');
+  assert.equal(I.showOnboarding({ claude_hooks: true }, [{ id: 'a1' }]), false, 'an approval always comes first');
+});
+
+test('the first-run section is written in both languages, with the same keys', () => {
+  const zh = I.TEXT.zh.onb, en = I.TEXT.en.onb;
+  assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort());
+  for (const o of [zh, en]) {
+    for (const k of ['tag', 'title', 'body', 'connect', 'dismiss', 'done']) assert.ok(typeof o[k] === 'string' && o[k].length, k);
+    assert.match(o.failed('boom'), /boom/);
+  }
+  assert.ok(I.ONBOARDING_AUTO_HIDE_MS >= 5000, 'long enough to read');
+});

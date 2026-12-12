@@ -216,6 +216,9 @@ pub struct Config {
     /// Where the user dragged the VPS dock; None: the right edge of the primary screen, centred.
     #[serde(default)]
     pub vps_dock_anchor: Option<crate::dc::vps_dock::DockAnchor>,
+    /// The user answered "don't ask again" to the island's first-run offer to connect Claude Code.
+    #[serde(default)]
+    pub onboarding_hooks_dismissed: bool,
 }
 
 fn default_taskbar_mode() -> String { "off".into() }
@@ -486,6 +489,7 @@ impl Default for Config {
             vps_starred: Vec::new(),
             vps_dock: true,
             vps_dock_anchor: None,
+            onboarding_hooks_dismissed: false,
         }
     }
 }

@@ -143,6 +143,55 @@ pub fn dc_hooks_status() -> crate::hooks_install::HookStatus {
     crate::hooks_install::status()
 }
 
+// ---------------------------------------------------------------- first run
+
+/// What the island offers on first run. The hooks that carry Claude Code's working state and its
+/// permission requests to the island are off until someone turns them on in Settings → Accounts, so
+/// a fresh install showed neither of the two things it is for. The island asks once instead.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Onboarding {
+    pub claude_hooks: bool,
+}
+
+/// Ask only when there is a Claude Code to connect, nothing of ours is wired into it yet, the hook
+/// client sits beside the app (a dev build without it could not install anything), and the user has
+/// not said "don't ask again". A NeedsUpdate install is Settings' business, not a first run.
+pub fn offer_claude_hooks(claude_dir: bool, hook_exe: bool, status: crate::hooks_install::HookStatus, dismissed: bool) -> bool {
+    claude_dir && hook_exe && status == crate::hooks_install::HookStatus::NotInstalled && !dismissed
+}
+
+/// Where `hooks_install` looks for the hook client; checked here so upstream's file stays untouched.
+fn hook_exe_present() -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join(format!("{}.exe", agentisland_brand::HOOK_BIN))))
+        .is_some_and(|p| p.is_file())
+}
+
+#[tauri::command]
+pub fn dc_onboarding(app: AppHandle) -> Onboarding {
+    let dismissed = app.state::<AppState>().cfg.lock().unwrap().onboarding_hooks_dismissed;
+    let claude_dir = dirs::home_dir().is_some_and(|h| h.join(".claude").is_dir());
+    Onboarding {
+        claude_hooks: offer_claude_hooks(claude_dir, hook_exe_present(), crate::hooks_install::status(), dismissed),
+    }
+}
+
+/// The first-run card's answer. `connect` installs the hooks exactly as Settings' switch does (which
+/// backs up settings.json first and touches only AgentIsland's own entries); otherwise the offer is
+/// never made again. Settings → Accounts keeps the switch either way.
+#[tauri::command]
+pub fn dc_onboarding_hooks(app: AppHandle, connect: bool) -> Result<String, String> {
+    if connect {
+        return crate::hooks_install::install();
+    }
+    let st = app.state::<AppState>();
+    let mut cfg = st.cfg.lock().unwrap();
+    cfg.onboarding_hooks_dismissed = true;
+    crate::config::save_checked(&cfg)?;
+    Ok("dismissed".into())
+}
+
 /// Opens the upstream project (Settings' credit line). The URL is fixed here, never taken from the page.
 #[tauri::command]
 pub fn dc_open_upstream() {
@@ -242,4 +291,20 @@ pub async fn dc_relay_test(app: AppHandle, value: RelayInput) -> Result<String, 
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.message())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::offer_claude_hooks;
+    use crate::hooks_install::HookStatus;
+
+    #[test]
+    fn first_run_offers_to_connect_claude_code_only_when_it_could_and_should() {
+        assert!(offer_claude_hooks(true, true, HookStatus::NotInstalled, false));
+        assert!(!offer_claude_hooks(false, true, HookStatus::NotInstalled, false), "no ~/.claude: nothing to connect");
+        assert!(!offer_claude_hooks(true, false, HookStatus::NotInstalled, false), "no hook client beside the app: install would fail");
+        assert!(!offer_claude_hooks(true, true, HookStatus::Installed, false), "already connected");
+        assert!(!offer_claude_hooks(true, true, HookStatus::NeedsUpdate, false), "connected once: Settings handles the update");
+        assert!(!offer_claude_hooks(true, true, HookStatus::NotInstalled, true), "the user said don't ask again");
+    }
 }

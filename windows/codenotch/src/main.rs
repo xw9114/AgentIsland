@@ -2405,6 +2405,8 @@ fn main() {
             dc::commands::dc_get_island_settings,
             dc::commands::dc_set_island_settings,
             dc::commands::dc_hooks_status,
+            dc::commands::dc_onboarding,
+            dc::commands::dc_onboarding_hooks,
             dc::commands::dc_open_upstream,
             dc::commands::dc_relay_list,
             dc::commands::dc_relay_save,

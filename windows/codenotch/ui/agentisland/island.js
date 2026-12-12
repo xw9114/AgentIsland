@@ -52,6 +52,12 @@
       presets: ['换个方式', '先不要执行', '这一步不需要'], custom: '自定义…',
       gone: '该请求已在别处处理或已超时', failed: '发送失败',
       error: kind => `出错：${kind}`,
+      onb: {
+        tag: '第一步', title: '连接 Claude Code',
+        body: '连接后，岛上会显示 Claude Code 在不在干活，权限请求也能直接在这里点允许或拒绝。会在 ~/.claude/settings.json 里加上 AgentIsland 自己的 hook（先自动备份），随时可以在 设置 → 账号 里关掉。',
+        connect: '连接', dismiss: '不再提示',
+        done: '已连接，新开的 Claude Code 会话生效', failed: m => `连接失败：${m}`,
+      },
     },
     en: {
       pending: (i, n) => `Approval ${i}/${n}`,
@@ -61,6 +67,12 @@
       presets: ['Try another way', 'Not now', 'Not needed'], custom: 'Custom…',
       gone: 'Already answered elsewhere or timed out', failed: 'Could not send',
       error: kind => `Error: ${kind}`,
+      onb: {
+        tag: 'Get started', title: 'Connect Claude Code',
+        body: 'Once connected, the island shows whether Claude Code is working, and its permission requests can be answered right here. AgentIsland adds its own hooks to ~/.claude/settings.json (backed up first); turn them off any time in Settings → Accounts.',
+        connect: 'Connect', dismiss: "Don't ask again",
+        done: 'Connected. New Claude Code sessions pick it up', failed: m => `Could not connect: ${m}`,
+      },
     },
   };
 
@@ -149,7 +161,18 @@
   /** sub2api's platform names for the AIs that have rings. */
   const RELAY_PLATFORM = { claude: 'anthropic', codex: 'openai', gemini: 'gemini' };
 
-  const api = { islandState, badgeText, safeColor, colorVars, langOf, approvalModel, secondsLeft, badgeCorner, needsSeen, ringBadges, badgeCellFor, TEXT, DEFAULT_COLORS, SEEN_AFTER_MS };
+  /**
+   * Whether the card carries the first-run "connect Claude Code" section: only while the app offers
+   * it (dc_onboarding) and no approval is waiting, which always comes first.
+   */
+  function showOnboarding(onboarding, approvals) {
+    return !!(onboarding && onboarding.claude_hooks === true) && !(Array.isArray(approvals) && approvals.length);
+  }
+
+  /** How long a first-run card opened on its own stays up when the pointer never comes to it. */
+  const ONBOARDING_AUTO_HIDE_MS = 15000;
+
+  const api = { islandState, badgeText, safeColor, colorVars, langOf, approvalModel, secondsLeft, badgeCorner, needsSeen, ringBadges, badgeCellFor, showOnboarding, TEXT, DEFAULT_COLORS, SEEN_AFTER_MS, ONBOARDING_AUTO_HIDE_MS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined' || !window.__TAURI__ || typeof card === 'undefined') return;
 
@@ -292,7 +315,8 @@
 
   function injectApproval() {
     const c = document.getElementById('card');
-    const old = c.querySelector('.ai-appr');
+    // [data-id]: the first-run section borrows .ai-appr for its look but is not an approval
+    const old = c.querySelector('.ai-appr[data-id]');
     if (old) old.remove();
     const m = approvalModel(snap.approvals, Date.now());
     if (!m) return;
@@ -301,6 +325,65 @@
     const section = tmp.firstElementChild;
     c.insertBefore(section, c.firstChild);
     wireApproval(section);
+  }
+
+  // ----- first run: offer to connect Claude Code -----
+
+  let onboarding = { claude_hooks: false };
+  let onboardingTimer = null;
+
+  function onboardingHtml() {
+    const o = t().onb;
+    return `<div class="ai-appr ai-onb">`
+      + `<div class="ai-appr-head"><span class="ai-appr-count">${esc(o.tag)}</span></div>`
+      + `<div class="ai-appr-tool">${esc(o.title)}</div>`
+      + `<div class="ai-appr-sub">${esc(o.body)}</div>`
+      + `<div class="ai-appr-btns">`
+      + `<button class="ai-btn allow" data-onb="connect">${esc(o.connect)}</button>`
+      + `<button class="ai-btn ai-onb-dismiss" data-onb="dismiss">${esc(o.dismiss)}</button></div>`
+      + `<div class="ai-appr-msg"></div></div>`;
+  }
+
+  function dropOnboarding() {
+    onboarding = { claude_hooks: false };
+    clearTimeout(onboardingTimer);
+    const el = document.querySelector('#card .ai-onb');
+    if (el) el.remove();
+    placeCard();
+    reportHot();
+  }
+
+  function answerOnboarding(section, connect) {
+    const msg = section.querySelector('.ai-appr-msg');
+    section.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    invoke('dc_onboarding_hooks', { connect })
+      .then(() => {
+        if (!connect) { dropOnboarding(); return; }
+        msg.classList.add('ok');
+        msg.textContent = t().onb.done;
+        setTimeout(dropOnboarding, 2500);
+      })
+      .catch(e => {
+        msg.textContent = t().onb.failed(String(e));
+        section.querySelectorAll('button').forEach(b => { b.disabled = false; });
+      });
+  }
+
+  function injectOnboarding() {
+    const c = document.getElementById('card');
+    const old = c.querySelector('.ai-onb');
+    if (old) old.remove();
+    if (!showOnboarding(onboarding, snap.approvals)) return;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = onboardingHtml();
+    const section = tmp.firstElementChild;
+    c.insertBefore(section, c.firstChild);
+    section.addEventListener('click', e => {
+      const b = e.target.closest('button[data-onb]');
+      if (!b || b.disabled) return;
+      e.stopPropagation();
+      answerOnboarding(section, b.dataset.onb === 'connect');
+    });
   }
 
   // Countdown: rewritten in place once a second while a card is up, never re-rendering the card
@@ -323,7 +406,8 @@
   renderCard = function () {
     origRenderCard.apply(this, arguments);
     injectApproval();
-    if (hasApprovals()) { placeCard(); reportHot(); }
+    injectOnboarding();
+    if (hasApprovals() || showOnboarding(onboarding, snap.approvals)) { placeCard(); reportHot(); }
   };
 
   // While a request waits, the card stays open and the notch stays unfolded
@@ -370,6 +454,7 @@
       showCard();
     } else if (card.classList.contains('show')) {
       injectApproval();
+      injectOnboarding();
       placeCard();
       reportHot();
     } else if (!hasApprovals()) {
@@ -379,6 +464,21 @@
 
   listen('state', e => onState(e.payload)).catch(() => {});
   invoke('get_state').then(onState).catch(() => {});
+  // First run: open the card once, a moment after launch, so the offer is seen without hunting for it.
+  // It folds away again on its own if the pointer never comes to it.
+  invoke('dc_onboarding').then(v => {
+    onboarding = v || onboarding;
+    if (!showOnboarding(onboarding, snap.approvals)) return;
+    if (card.classList.contains('show')) { injectOnboarding(); placeCard(); reportHot(); return; }
+    setTimeout(() => {
+      if (!showOnboarding(onboarding, snap.approvals) || card.classList.contains('show')) return;
+      unfold();
+      showCard();
+      onboardingTimer = setTimeout(() => {
+        if (card.classList.contains('show') && !card.matches(':hover') && !hasApprovals()) { hideCard(); scheduleFold(); }
+      }, ONBOARDING_AUTO_HIDE_MS);
+    }, 2500);
+  }).catch(() => {});
   invoke('dc_get_island_settings').then(v => applyColors(v && v.island_colors)).catch(() => applyColors(null));
   listen('dc://island/settings', e => applyColors(e.payload && e.payload.island_colors)).catch(() => {});
   window.addEventListener('resize', placeBadge);

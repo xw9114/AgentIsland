@@ -152,3 +152,9 @@ body.folded.ai-approval #rest{animation:ai-pulse 1.3s ease-in-out infinite}
   font:700 9.5px/15px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums;
   text-align:center;pointer-events:none;box-shadow:0 0 0 1.5px var(--pill),0 1px 4px rgba(0,0,0,.35)}
 .ringwrap .ai-ring-badge.alert{font-weight:800}
+/* [agentisland] first-run "connect Claude Code" section (island.js injectOnboarding). It reuses the
+   approval card's classes; these few rules only lay out its two buttons. Visual polish: UI & QA. */
+.ai-onb .ai-appr-btns{grid-template-columns:1fr 1fr}
+.ai-btn.ai-onb-dismiss{order:2;background:var(--ai-ghost-bg);border-color:var(--ai-ghost-line);color:var(--ink-3)}
+.ai-btn.ai-onb-dismiss:hover:not(:disabled){background:var(--ai-ghost-hover);color:var(--ink)}
+.ai-onb .ai-appr-msg.ok{color:var(--ai-allow)}
