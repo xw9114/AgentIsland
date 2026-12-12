@@ -265,9 +265,10 @@ sessions that are not waiting.
 
 ## Install / build
 
-Download [`Codenotch-Setup.exe`](https://github.com/vinzdg/codenotch/releases/latest/download/Codenotch-Setup.exe)
+<!-- [agentisland] this fork's own installer; upstream's would install the original Codenotch -->
+Download [`AgentIsland-Setup.exe`](https://github.com/xw9114/AgentIsland/releases/latest/download/AgentIsland-Setup.exe)
 from the latest release. It installs for the current user without administrator rights, puts
-`codenotch-hook.exe` beside the app where **Install hooks** looks for it, and fetches WebView2 if
+`agentisland-hook.exe` beside the app where **Install hooks** looks for it, and fetches WebView2 if
 Windows does not already have it. The installer is not code-signed, so SmartScreen stops it the
 first time with *Windows protected your PC*: choose **More info**, then **Run anyway**.
 

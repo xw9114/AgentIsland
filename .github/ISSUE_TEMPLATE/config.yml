@@ -1,5 +1,5 @@
-blank_issues_enabled: false
+blank_issues_enabled: true
 contact_links:
-  - name: Ask a question or discuss ideas
-    url: https://github.com/vinzdg/codenotch/discussions
-    about: Ask questions, share ideas, and engage with the community.
+  - name: macOS 版请到上游 Codenotch / macOS users - upstream Codenotch
+    url: https://github.com/vinzdg/codenotch
+    about: AgentIsland 只维护 Windows 版；macOS 的问题请到上游反馈。 / AgentIsland is Windows-only; report macOS issues upstream.

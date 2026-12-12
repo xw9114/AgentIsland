@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thank you for requesting a new AI provider integration for Codenotch!
+        Thank you for requesting a new AI provider integration for AgentIsland!
 
   - type: input
     id: provider_name
@@ -31,7 +31,7 @@ body:
     attributes:
       label: Available CLI / API Endpoints & Auth Method
       description: |
-        How does the local client or CLI communicate with this provider? Where are credentials stored (macOS Keychain, config JSON in `~/.config/...`, environment variable)?
+        How does the local client or CLI communicate with this provider? Where are credentials stored (Windows Credential Manager, a JSON file under `%USERPROFILE%` or `%APPDATA%`, an environment variable)?
     validations:
       required: false
 

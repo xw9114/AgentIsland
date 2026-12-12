@@ -1,90 +1,92 @@
-name: Bug Report
-description: Report an issue or unexpected behavior in Codenotch.
+name: Bug 报告 / Bug Report
+description: AgentIsland 出了问题或表现不符合预期 / Something in AgentIsland is broken or unexpected.
 title: "fix: "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thank you for reporting a bug! Please fill out the sections below to help us investigate.
+        谢谢反馈！提交前请检查一遍：**不要贴真实的主机名、IP、域名、用户名、密钥或 token**，用 `<VPS>`、`192.0.2.1`、`example.com` 这类占位写法代替。
+        Thanks! Before submitting, please remove real hostnames, IPs, domains, usernames, keys and tokens.
 
   - type: textarea
     id: description
     attributes:
-      label: Bug Description
-      description: A clear and concise description of what the bug is.
+      label: 问题描述 / What happened
+      description: 发生了什么？ / A clear description of the bug.
     validations:
       required: true
 
   - type: textarea
     id: steps
     attributes:
-      label: Steps to Reproduce
-      description: Steps to reproduce the behavior.
+      label: 复现步骤 / Steps to reproduce
       placeholder: |
-        1. Open Codenotch with provider '...'
-        2. Perform action '...'
-        3. See error
+        1. 打开 … / Open …
+        2. 点击 … / Click …
+        3. 看到 … / See …
     validations:
       required: true
 
   - type: textarea
     id: expected
     attributes:
-      label: Expected Behavior
-      description: A clear description of what you expected to happen.
+      label: 期望的表现 / Expected behaviour
     validations:
       required: true
 
   - type: dropdown
-    id: provider
+    id: area
     attributes:
-      label: Affected Provider (if applicable)
-      description: Which AI provider or subsystem is experiencing issues?
+      label: 涉及的部分 / Affected area
+      multiple: true
       options:
-        - Claude (CLI / Desktop)
-        - OpenAI Codex
-        - Gemini API
-        - Ollama (Local)
-        - LM Studio (Local)
-        - UI / Notch Presentation
-        - Settings / Preferences
-        - Other / Not Provider-Specific
+        - 额度圆环：Claude / Usage rings - Claude
+        - 额度圆环：Codex / Cursor / Copilot / Antigravity / 其他服务 / Usage rings - other providers
+        - 中转站额度 / API relays (new-api / one-api / sub2api)
+        - 灵动岛审批 / Island approvals
+        - VPS 控制台 / VPS console
+        - VPS Dock
+        - t3code 工作台 / t3code workbench
+        - 安装 / 更新 / Install / update
+        - 设置 / Settings
+        - 其他 / Other
     validations:
-      required: false
+      required: true
 
   - type: input
-    id: environment
+    id: windows
     attributes:
-      label: Environment & macOS Version
-      description: e.g., macOS Sequoia 15.0, Apple Silicon M3 / Intel
-      placeholder: "macOS 15.0 (Apple Silicon)"
+      label: Windows 版本 / Windows version
+      description: 在「设置 → 系统 → 系统信息」里查看 / Settings → System → About
+      placeholder: "Windows 11 24H2"
     validations:
       required: true
 
   - type: input
     id: version
     attributes:
-      label: Codenotch Version
-      description: The version of Codenotch where this occurred (e.g., 1.9.0, or git commit SHA).
-      placeholder: "1.9.0"
+      label: AgentIsland 版本 / AgentIsland version
+      description: 设置里能看到版本号；从源码构建请填 commit / Shown in Settings; for a source build, the commit SHA.
+      placeholder: "1.27.0"
     validations:
       required: true
 
   - type: textarea
-    id: logs
+    id: doctor
     attributes:
-      label: Relevant Logs (Unified Log)
+      label: 诊断信息 / Doctor output
       description: |
-        Run `/usr/bin/log stream --predicate 'subsystem == "com.vinz.codenotch"' --level debug` and paste relevant lines.
-      render: shell
+        在命令行运行 `"%LOCALAPPDATA%\AgentIsland\AgentIsland.exe" doctor`，把输出贴在这里（贴之前删掉私人信息）。需要时也可以附上 `%APPDATA%\AgentIsland\run.log` 里相关的几行。
+        Run `"%LOCALAPPDATA%\AgentIsland\AgentIsland.exe" doctor` and paste the output (with private details removed). Relevant lines of `%APPDATA%\AgentIsland\run.log` help too.
+      render: text
     validations:
       required: false
 
   - type: textarea
     id: additional
     attributes:
-      label: Additional Context
-      description: Add any other context or screenshots about the problem here.
+      label: 其他信息 / Additional context
+      description: 截图、录屏等 / Screenshots, recordings, anything else.
     validations:
       required: false
