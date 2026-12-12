@@ -13,7 +13,7 @@
 
 [中文](#为什么做它) · [English](#english)
 
-![AgentIsland：右侧是灵动岛与额度圆环，左侧是 VPS Dock](../docs/agentisland/screenshots/hero.png)
+![AgentIsland：屏幕顶部是灵动岛与额度圆环，下面弹出 Claude Code 的审批卡片；右侧边缘是 VPS Dock](../docs/agentisland/screenshots/hero.png)
 
 <a href="https://github.com/xw9114/AgentIsland/releases/latest/download/AgentIsland-Setup.exe"><img src="../docs/design/download-windows.svg" alt="下载 Windows 版" height="48"></a>
 
@@ -57,7 +57,7 @@ Claude Code 要跑命令、改文件时，请求直接弹到岛上：**允许 / 
 
 1. **下载安装**：[AgentIsland-Setup.exe](https://github.com/xw9114/AgentIsland/releases/latest/download/AgentIsland-Setup.exe)。安装到当前用户，不需要管理员权限；系统里没有 WebView2 时会自动下载。
 2. **第一次运行时看到「Windows 已保护你的电脑」**：安装包还没有代码签名，点「**更多信息**」→「**仍要运行**」即可。
-3. **打开 Claude Code 联动**：右键托盘图标 → 设置 → **账号** → 在 Claude 那一行打开「**允许 Claude Code 通知 AgentIsland**」。打开后才能看到 Claude 的工作状态，并在岛上审批。
+3. **连接 Claude Code**：第一次启动时，岛上会弹出「连接 Claude Code」，点「**连接**」就行。连接后才能看到 Claude 的工作状态，并在岛上审批。错过了也没关系：右键托盘图标 → 设置 → **账号** → 在 Claude 那一行打开「**允许 Claude Code 通知 AgentIsland**」。
 4. **可选**：在 **账号** 页最下方「**中转站额度**」里添加中转站；在托盘菜单「**VPS 与 AI 控制台…**」里管理 VPS。
 
 之后有新版本时，设置里会提示更新。
@@ -80,7 +80,7 @@ AgentIsland fork 自 [vinzdg/codenotch](https://github.com/vinzdg/codenotch)（M
 <details>
 <summary>装好后岛上没有 Claude 的状态，也收不到审批？</summary>
 
-确认已经打开「允许 Claude Code 通知 AgentIsland」（设置 → 账号 → Claude）。它会在 `~/.claude/settings.json` 里写入 AgentIsland 自己的 hook，不会改动你已有的其他 hook。关掉它会只删掉这些 hook。打开后，新开的 Claude Code 会话就会生效。
+确认已经连接 Claude Code：首次启动时岛上的「连接」，或者 设置 → 账号 → Claude 那一行的「允许 Claude Code 通知 AgentIsland」。它会在 `~/.claude/settings.json` 里写入 AgentIsland 自己的 hook，不会改动你已有的其他 hook。关掉它会只删掉这些 hook。打开后，新开的 Claude Code 会话就会生效。
 </details>
 
 <details>
@@ -123,7 +123,7 @@ AgentIsland 目前只维护 Windows。macOS 用户可以直接用上游的 [Code
 
 1. Download [AgentIsland-Setup.exe](https://github.com/xw9114/AgentIsland/releases/latest/download/AgentIsland-Setup.exe). It installs per user, with no admin rights needed.
 2. The installer is not code-signed yet. If SmartScreen appears, choose **More info → Run anyway**.
-3. Right-click the tray icon → Settings → **Accounts**, then turn on **Let Claude Code notify AgentIsland** on the Claude row.
+3. On first launch the island asks to **Connect Claude Code**: click **Connect**. You can also do this later under tray icon → Settings → **Accounts** → **Let Claude Code notify AgentIsland** on the Claude row.
 
 **Privacy**: no telemetry. Secrets live in Windows Credential Manager, the approval server listens on loopback only with a per-install token, and SSH goes through the system OpenSSH.
 
